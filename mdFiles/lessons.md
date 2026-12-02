@@ -424,7 +424,40 @@ Let me know if any of these don't behave as expected and I'll fix immediately.
 
 ---
 
-*Last Updated: 2026-03-28*
+## Lesson: Timezone-Safe Date Parsing & Optimistic Save Guards (v1.17.21)
+
+**Context**: Entering `2026-12-01` in `TransactionModal` triggered a false `"Budget Mismatch"` warning, and slow/offline saves caused the modal to hang while repeated taps created duplicate transactions.
+**Date**: December 2, 2026
+
+**Problems Found**:
+1. **`new Date("YYYY-MM-DD")` parses as UTC midnight**: In negative UTC offsets (e.g. EST `UTC-5`), `2026-12-01` became `2026-11-30 19:00`, shifting the month backward to `2026-11`.
+2. **Blocking `await setDoc()` + unguarded Save button**: Waiting for Firestore server ack hung the modal on flaky/offline connections, and tapping Save again queued duplicate writes.
+
+**Solution**:
+- Added `parseLocalDateInput` (local noon), `getMonthKeyFromDateInput` (string-based `YYYY-MM`), and `getLocalDateInputValue` in `src/utils/dateUtils.ts`.
+- Made `BudgetService.createTransaction` optimistic and added synchronous `isSubmittingRef` + `isSaving` button-disable guards in `TransactionModal` and `AddTransactionView`.
+
+**Pattern**: Never pass `YYYY-MM-DD` strings directly to `new Date()`. Always parse date inputs at local noon and guard every Save handler with a synchronous ref lock.
+
+---
+
+## Lesson: Converting Regular Envelopes to Piggybanks & Single Source of Truth (v1.18.0 – v1.18.3)
+
+**Context**: Added the ability to convert a regular monthly envelope into a cumulative Piggybank (`convertEnvelopeToPiggybank`).
+**Date**: December 2, 2026
+
+**Design & Edge Cases Captured**:
+1. **Monthly vs. Cumulative Rollover (`startMonth`)**: Regular envelopes reset monthly while piggybanks sum all historical transactions. Added `piggybankConfig.startMonth` so converted envelopes can start cleanly from the conversion month without retroactively pulling in prior months' unspent budgets. Always derive `txMonth = t.month || toMonthKey(t.date)` so legacy transactions without `t.month` cannot bypass `startMonth`.
+2. **Piggybank Card vs. Available to Budget Sync**: Piggybank cards display `piggybankConfig.monthlyContribution`, while the main screen's **Available to Budget** sums `allocations[currentMonth]`. Editing a piggybank's contribution or pause state must always call `setEnvelopeAllocation` so both stay in sync.
+3. **Hidden Duplicate Automatic Transactions**: Because `EnvelopeDetail` hides `'Budgeted'` and `'Piggybank Contribution'` transactions, any leftover duplicate silently inflates the balance. `syncAllocationTransaction` in `budgetStoreAllocations.ts` now finds **all** matching automatic transactions for `(envelopeId, month)`, keeps/updates one, and automatically hard-deletes any duplicates.
+4. **Removals Documented**: Retired unauthenticated admin Cloud Functions (`investigateUsers`, `safeCleanupUsers`), orphaned `envelopeStore*` files, `DistributionTemplateService`, `DebugOverlay`, and unused deps (`dotenv`, `uuid`, `@types/uuid`).
+
+**Pattern**: When two representations exist (e.g. `piggybankConfig.monthlyContribution` and `allocations[month]`, or hidden automatic transactions), enforce a single sync helper that self-heals duplicates on every write.
+
+---
+
+*Last Updated: 2026-12-02*
+*Session: Security Audit, Transaction Bug Fixes & Convert Envelope to Piggybank (v1.17.21 – v1.18.3)*
 *Session: Log Analysis - Excessive Logging and Performance Issues*
 *Session: Performance Optimization Revert - Siri Transaction Regression*
 *Session: useEffect Dependency Memoization - Input Blocking Regression*
