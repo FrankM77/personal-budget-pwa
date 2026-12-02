@@ -1,4 +1,4 @@
-import { defineConfig, loadEnv } from 'vite'
+import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import { resolve } from 'path'
@@ -9,12 +9,11 @@ const packageJson = JSON.parse(fs.readFileSync('./package.json', 'utf-8'))
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
-  // Load env file based on `mode` in the current directory.
-  const env = loadEnv(mode, process.cwd(), '')
+  const base = process.env.VITE_BASE_URL || (mode === 'firebase' ? '/' : '/personal-budget-pwa/')
+  const escapedBase = base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
   return {
-    // Keep your base URL if you are deploying to GitHub Pages
-    base: '/personal-budget-pwa/',
+    base,
     server: {
       port: 3000,
       host: '0.0.0.0'
@@ -23,21 +22,25 @@ export default defineConfig(({ mode }) => {
       port: 4000,
       host: '0.0.0.0'
     },
-    // Explicitly define environment variables to expose to your client-side code
     define: {
       '__APP_VERSION__': JSON.stringify(packageJson.version),
-      'import.meta.env.VITE_FIREBASE_API_KEY': JSON.stringify(env.VITE_FIREBASE_API_KEY),
-      'import.meta.env.VITE_FIREBASE_AUTH_DOMAIN': JSON.stringify(env.VITE_FIREBASE_AUTH_DOMAIN),
-      'import.meta.env.VITE_FIREBASE_PROJECT_ID': JSON.stringify(env.VITE_FIREBASE_PROJECT_ID),
-      'import.meta.env.VITE_FIREBASE_STORAGE_BUCKET': JSON.stringify(env.VITE_FIREBASE_STORAGE_BUCKET),
-      'import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID': JSON.stringify(env.VITE_FIREBASE_MESSAGING_SENDER_ID),
-      'import.meta.env.VITE_FIREBASE_APP_ID': JSON.stringify(env.VITE_FIREBASE_APP_ID),
-      'import.meta.env.VITE_FIREBASE_MEASUREMENT_ID': JSON.stringify(env.VITE_FIREBASE_MEASUREMENT_ID || '')
     },
-    // Resolve aliases for cleaner imports
     resolve: {
       alias: {
         '@': resolve(__dirname, 'src')
+      }
+    },
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            'react-vendor': ['react', 'react-dom', 'react-router-dom'],
+            'firebase-vendor': ['firebase/app', 'firebase/auth', 'firebase/firestore', 'firebase/functions', 'firebase/app-check'],
+            'motion-vendor': ['framer-motion'],
+            'charts-vendor': ['recharts'],
+            'icons-vendor': ['lucide-react'],
+          }
+        }
       }
     },
     plugins: [
@@ -53,14 +56,14 @@ export default defineConfig(({ mode }) => {
           background_color: '#000000',
           display: 'standalone', // This hides the Safari URL bar
           orientation: 'portrait',
-          scope: '/personal-budget-pwa/',
-          start_url: '/personal-budget-pwa/',
+          scope: base,
+          start_url: base,
           shortcuts: [
             {
               name: 'Add Transaction',
               short_name: 'Add',
               description: 'Quickly add a new transaction',
-              url: '/personal-budget-pwa/#/add-transaction',
+              url: `${base}#/add-transaction`,
               icons: [
                 {
                   src: 'icon-192.png',
@@ -98,11 +101,9 @@ export default defineConfig(({ mode }) => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
-          maximumFileSizeToCacheInBytes: 5000000,
-          // Handle all navigation requests within the app scope
+          maximumFileSizeToCacheInBytes: 3000000,
           navigateFallback: 'index.html',
-          navigateFallbackAllowlist: [/^\/personal-budget-pwa/],
-          // Only deny API calls and files with extensions
+          navigateFallbackAllowlist: [new RegExp(`^${escapedBase}`)],
           navigateFallbackDenylist: [/^\/api\//, /^\/_/, /\/[^/?]+\.[^/]+$/],
         },
         devOptions: {

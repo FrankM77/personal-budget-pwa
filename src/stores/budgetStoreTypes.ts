@@ -80,10 +80,10 @@ export interface BudgetState {
   copyPreviousMonthAllocations: (currentMonth: string) => Promise<void>;
   
   // Allocation Actions
-  setEnvelopeAllocation: (envelopeId: string, budgetedAmount: number) => Promise<void>;
+  setEnvelopeAllocation: (envelopeId: string, budgetedAmount: number, month?: string) => Promise<void>;
   createEnvelopeAllocation: (allocation: Omit<EnvelopeAllocation, 'id'>) => Promise<void>;
-  updateEnvelopeAllocation: (id: string, updates: Partial<EnvelopeAllocation>) => Promise<void>;
-  deleteEnvelopeAllocation: (id: string) => Promise<void>;
+  updateEnvelopeAllocation: (id: string, updates: Partial<EnvelopeAllocation>, month?: string) => Promise<void>;
+  deleteEnvelopeAllocation: (id: string, month?: string) => Promise<void>;
   refreshAvailableToBudget: () => Promise<number>;
 }
 

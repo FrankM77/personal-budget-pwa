@@ -1,4 +1,5 @@
 import { useAuthStore } from './authStore';
+import { AppSettingsService } from '../services/AppSettingsService';
 import logger from '../utils/logger';
 import type { AppSettings } from '../models/types';
 import type { SliceParams } from './budgetStoreTypes';
@@ -10,12 +11,15 @@ export const createSettingsSlice = ({ set, get }: SliceParams) => ({
             
             const state = get();
             const updatedSettings: AppSettings = { 
+                ...state.appSettings,
+                ...settings,
                 id: state.appSettings?.id || 'default',
                 theme: settings.theme ?? state.appSettings?.theme ?? 'system',
                 fontSize: settings.fontSize ?? state.appSettings?.fontSize ?? 'medium',
                 enableMoveableReorder: settings.enableMoveableReorder ?? state.appSettings?.enableMoveableReorder ?? true,
                 paymentSources: settings.paymentSources ?? state.appSettings?.paymentSources ?? [],
-                siriToken: settings.siriToken ?? state.appSettings?.siriToken
+                siriToken: settings.siriToken ?? state.appSettings?.siriToken,
+                siriTokenCreatedAt: settings.siriTokenCreatedAt ?? state.appSettings?.siriTokenCreatedAt,
             };
             
             // Only include userId if it has a value
@@ -36,7 +40,6 @@ export const createSettingsSlice = ({ set, get }: SliceParams) => ({
             
             const { currentUser } = useAuthStore.getState();
             if (currentUser) {
-                const { AppSettingsService } = await import('../services/AppSettingsService');
                 await AppSettingsService.updateAppSettings(currentUser.id, updatedSettings.id, updatedSettings);
             }
             
@@ -67,7 +70,6 @@ export const createSettingsSlice = ({ set, get }: SliceParams) => ({
             const { currentUser } = useAuthStore.getState();
             
             if (currentUser) {
-                const { AppSettingsService } = await import('../services/AppSettingsService');
                 const appSettings = await AppSettingsService.getAppSettings(currentUser.id);
                 
                 if (appSettings) {

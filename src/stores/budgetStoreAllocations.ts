@@ -209,7 +209,7 @@ export const createAllocationSlice = ({ set, get }: SliceParams) => ({
                 if (!isPaused && monthlyContribution && monthlyContribution > 0) {
                     try {
                         logger.log(`🐷 Setting piggybank allocation for ${piggybank.name}: ${monthlyContribution}`);
-                        await get().setEnvelopeAllocation(piggybank.id, monthlyContribution);
+                        await get().setEnvelopeAllocation(piggybank.id, monthlyContribution, currentMonth);
                     } catch (error) {
                         logger.error(`❌ Failed to set allocation for piggybank ${piggybank.name}:`, error);
                     }
@@ -234,13 +234,13 @@ export const createAllocationSlice = ({ set, get }: SliceParams) => ({
         }
     },
 
-    setEnvelopeAllocation: async (envelopeId: string, budgetedAmount: number): Promise<void> => {
+    setEnvelopeAllocation: async (envelopeId: string, budgetedAmount: number, month?: string): Promise<void> => {
         try {
             set({ isLoading: true, error: null });
             
             const currentUser = requireAuth();
             
-            const currentMonth = get().currentMonth;
+            const targetMonth = month || get().currentMonth;
             
             // Check if this is a piggybank
             const envelope = get().envelopes.find(e => e.id === envelopeId);
@@ -253,93 +253,85 @@ export const createAllocationSlice = ({ set, get }: SliceParams) => ({
 
             const isPiggybank = !!envelope.isPiggybank;
             
-            logger.log(`🔍 setEnvelopeAllocation called: envelopeId=${envelopeId}, amount=${budgetedAmount}, currentMonth=${currentMonth}, isPiggybank=${isPiggybank}`);
+            logger.log(`🔍 setEnvelopeAllocation called: envelopeId=${envelopeId}, amount=${budgetedAmount}, month=${targetMonth}, isPiggybank=${isPiggybank}`);
             
             // Check if allocation already exists
-            const existingAllocation = get().allocations[currentMonth]?.find(
+            const existingAllocation = get().allocations[targetMonth]?.find(
                 alloc => alloc.envelopeId === envelopeId
             );
 
             if (existingAllocation) {
-                // Update existing allocation
+                // updateEnvelopeAllocation handles both the allocation update and its automatic transaction
                 await get().updateEnvelopeAllocation(existingAllocation.id!, {
                     budgetedAmount,
-                });
-            } else {
-                // Create new allocation
-                await get().createEnvelopeAllocation({
-                    envelopeId,
-                    budgetedAmount,
-                    userId: currentUser.id,
-                    month: currentMonth,
-                    createdAt: new Date().toISOString(),
-                    updatedAt: new Date().toISOString()
-                });
+                }, targetMonth);
+                logger.log('✅ Envelope allocation updated successfully');
+                return;
             }
+
+            // Create new allocation
+            await get().createEnvelopeAllocation({
+                envelopeId,
+                budgetedAmount,
+                userId: currentUser.id,
+                month: targetMonth,
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString()
+            });
             
             // For piggybanks, also create a monthly transaction if budgetedAmount > 0
             if (isPiggybank && budgetedAmount > 0 && !envelope?.piggybankConfig?.paused) {
-                // Check if a monthly transaction already exists for this month
                 const existingTransaction = get().transactions.find(t => 
                     t.envelopeId === envelopeId && 
-                    t.month === currentMonth &&
+                    t.month === targetMonth &&
                     (t.description === 'Monthly Allocation' || t.description === 'Piggybank Contribution')
                 );
                 
                 if (existingTransaction) {
-                    const transactionData = {
+                    await get().updateTransaction({
                         ...existingTransaction,
                         amount: budgetedAmount,
-                        description: 'Piggybank Contribution' // Force update description
-                    };
-                    await get().updateTransaction(transactionData);
+                        description: 'Piggybank Contribution'
+                    });
                 } else {
-                    const transactionData = {
+                    await get().addTransaction({
                         description: 'Piggybank Contribution',
                         amount: budgetedAmount,
                         envelopeId: envelopeId,
                         type: 'Income' as const,
-                        month: currentMonth,
-                        date: `${currentMonth}-01T00:00:00`,
+                        month: targetMonth,
+                        date: `${targetMonth}-01T00:00:00`,
                         reconciled: false,
                         isAutomatic: true
-                    };
-                    
-                    await get().addTransaction(transactionData);
+                    });
                 }
             }
             
             // For regular spending envelopes, create/update Budgeted transaction
             if (!isPiggybank && budgetedAmount > 0) {
-                // Check if a Budgeted transaction already exists for this month
                 const existingTransaction = get().transactions.find(t => 
                     t.envelopeId === envelopeId && 
-                    t.month === currentMonth &&
+                    t.month === targetMonth &&
                     (t.description === 'Monthly Budget Allocation' || t.description === 'Budgeted')
                 );
                 
                 if (existingTransaction) {
-                    // Update existing transaction
-                    const transactionData = {
+                    await get().updateTransaction({
                         ...existingTransaction,
                         amount: budgetedAmount,
-                        description: 'Budgeted' // Force update description
-                    };
-                    await get().updateTransaction(transactionData);
+                        description: 'Budgeted'
+                    });
                 } else {
-                    // Create new transaction
-                    const transactionData = {
+                    await get().addTransaction({
                         description: 'Budgeted',
                         amount: budgetedAmount,
                         envelopeId: envelopeId,
                         type: 'Income' as const,
-                        month: currentMonth,
-                        date: `${currentMonth}-01T00:00:00`,
+                        month: targetMonth,
+                        date: `${targetMonth}-01T00:00:00`,
                         reconciled: false,
                         isAutomatic: true
-                    };
-                    
-                    await get().addTransaction(transactionData);
+                    });
                 }
             }
             
@@ -359,26 +351,26 @@ export const createAllocationSlice = ({ set, get }: SliceParams) => ({
         try {
             const currentUser = requireAuth();
             
-            const currentMonth = get().currentMonth;
+            const targetMonth = allocation.month || get().currentMonth;
             
             // Create allocation via service
             const newAllocation = await budgetService.createEnvelopeAllocation({
                 envelopeId: allocation.envelopeId,
                 budgetedAmount: allocation.budgetedAmount,
                 userId: currentUser.id,
-                month: currentMonth
+                month: targetMonth
             });
             
             // Update local state - Check for duplicates first
             set(state => {
-                const currentAllocations = state.allocations[currentMonth] || [];
+                const currentAllocations = state.allocations[targetMonth] || [];
                 const exists = currentAllocations.some(a => a.id === newAllocation.id);
                 if (exists) return { isLoading: false };
                 
                 return {
                     allocations: {
                         ...state.allocations,
-                        [currentMonth]: [...currentAllocations, newAllocation]
+                        [targetMonth]: [...currentAllocations, newAllocation]
                     },
                     isLoading: false
                 };
@@ -396,16 +388,16 @@ export const createAllocationSlice = ({ set, get }: SliceParams) => ({
         }
     },
 
-    updateEnvelopeAllocation: async (id: string, updates: Partial<EnvelopeAllocation>): Promise<void> => {
+    updateEnvelopeAllocation: async (id: string, updates: Partial<EnvelopeAllocation>, month?: string): Promise<void> => {
         try {
             logger.log('🔄 Updating envelope allocation:', { id, updates });
             
-            const currentMonth = get().currentMonth;
+            const targetMonth = month || get().currentMonth;
             
             const currentUser = requireAuth();
             
             // Get the allocation to find the envelopeId
-            const allocation = get().allocations[currentMonth]?.find(alloc => alloc.id === id);
+            const allocation = get().allocations[targetMonth]?.find(alloc => alloc.id === id);
             if (!allocation) {
                 throw new Error('Allocation not found');
             }
@@ -415,7 +407,7 @@ export const createAllocationSlice = ({ set, get }: SliceParams) => ({
             const isPiggybank = envelope?.isPiggybank;
             
             // Update allocation via service
-            await budgetService.updateEnvelopeAllocation(currentUser.id, allocation.envelopeId, currentMonth, {
+            await budgetService.updateEnvelopeAllocation(currentUser.id, allocation.envelopeId, targetMonth, {
               budgetedAmount: updates.budgetedAmount
             });
             
@@ -423,7 +415,7 @@ export const createAllocationSlice = ({ set, get }: SliceParams) => ({
             set(state => ({
                 allocations: {
                     ...state.allocations,
-                    [currentMonth]: state.allocations[currentMonth]?.map(alloc => 
+                    [targetMonth]: state.allocations[targetMonth]?.map(alloc => 
                         alloc.id === id ? { ...alloc, ...updates, updatedAt: new Date().toISOString() } : alloc
                     ) || []
                 },
@@ -435,7 +427,7 @@ export const createAllocationSlice = ({ set, get }: SliceParams) => ({
                 // Find the existing monthly transaction
                 const existingTransaction = get().transactions.find(t => 
                     t.envelopeId === allocation.envelopeId && 
-                    t.month === currentMonth &&
+                    t.month === targetMonth &&
                     (t.description === 'Monthly Allocation' || t.description === 'Piggybank Contribution')
                 );
                 
@@ -458,8 +450,8 @@ export const createAllocationSlice = ({ set, get }: SliceParams) => ({
                         amount: updates.budgetedAmount,
                         envelopeId: allocation.envelopeId,
                         type: 'Income',
-                        month: currentMonth,
-                        date: `${currentMonth}-01T00:00:00`,
+                        month: targetMonth,
+                        date: `${targetMonth}-01T00:00:00`,
                         reconciled: false,
                         isAutomatic: true
                     });
@@ -471,7 +463,7 @@ export const createAllocationSlice = ({ set, get }: SliceParams) => ({
                 // Find the existing Budgeted transaction
                 const existingTransaction = get().transactions.find(t => 
                     t.envelopeId === allocation.envelopeId && 
-                    t.month === currentMonth &&
+                    t.month === targetMonth &&
                     (t.description === 'Monthly Budget Allocation' || t.description === 'Budgeted')
                 );
                 
@@ -494,8 +486,8 @@ export const createAllocationSlice = ({ set, get }: SliceParams) => ({
                         amount: updates.budgetedAmount,
                         envelopeId: allocation.envelopeId,
                         type: 'Income',
-                        month: currentMonth,
-                        date: `${currentMonth}-01T00:00:00`,
+                        month: targetMonth,
+                        date: `${targetMonth}-01T00:00:00`,
                         reconciled: false,
                         isAutomatic: true
                     });
@@ -514,12 +506,12 @@ export const createAllocationSlice = ({ set, get }: SliceParams) => ({
         }
     },
 
-    deleteEnvelopeAllocation: async (id: string): Promise<void> => {
+    deleteEnvelopeAllocation: async (id: string, month?: string): Promise<void> => {
         try {
             logger.log('🗑️ Deleting envelope allocation:', id);
             
-            const currentMonth = get().currentMonth;
-            const allocation = get().allocations[currentMonth]?.find(alloc => alloc.id === id);
+            const targetMonth = month || get().currentMonth;
+            const allocation = get().allocations[targetMonth]?.find(alloc => alloc.id === id);
             
             if (!allocation) {
                 logger.warn("Allocation not found in store, skipping delete");
@@ -529,13 +521,13 @@ export const createAllocationSlice = ({ set, get }: SliceParams) => ({
             const currentUser = requireAuth();
             
             // Delete allocation via service (using envelopeId as key)
-            await budgetService.deleteEnvelopeAllocation(currentUser.id, allocation.envelopeId, currentMonth);
+            await budgetService.deleteEnvelopeAllocation(currentUser.id, allocation.envelopeId, targetMonth);
             
             // Update local state
             set(state => ({
                 allocations: {
                     ...state.allocations,
-                    [currentMonth]: state.allocations[currentMonth]?.filter(alloc => alloc.id !== id) || []
+                    [targetMonth]: state.allocations[targetMonth]?.filter(alloc => alloc.id !== id) || []
                 },
                 isLoading: false
             }));

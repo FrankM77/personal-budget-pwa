@@ -11,9 +11,15 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
-    // Siri queries - authenticated users can read/delete their own token's document
+    // Siri queries - authenticated users can fetch/delete a known token document, never list all tokens
     match /siriQueries/{tokenId} {
-      allow read, delete: if isAuthenticated();
+      allow get, delete: if isAuthenticated();
+      allow list, write: if false;
+    }
+
+    // Rate limit counters - managed exclusively by Cloud Functions (Admin SDK)
+    match /rateLimits/{rateLimitId} {
+      allow read, write: if false;
     }
 
     // Users collection - each user can only access their own subcollections

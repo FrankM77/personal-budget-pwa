@@ -458,15 +458,18 @@ export class BudgetService {
         createdAt: now
       };
 
-      // Wait for Firestore write to complete
-      await setDoc(docRef, newTransactionData);
+      // Optimistic write: do not await server ack so offline creation resolves immediately
+      // Firestore persistentLocalCache queues the write and syncs automatically when online
+      setDoc(docRef, newTransactionData).catch(err =>
+        logger.warn(`❌ Background createTransaction write failed for ${docRef.id}: ${err}`)
+      );
       
       const createdTransaction: Transaction = {
         ...transaction,
         id: docRef.id
       };
       
-      logger.log('✅ Created transaction:', createdTransaction.id);
+      logger.log('✅ Created transaction (optimistic):', createdTransaction.id);
       return createdTransaction;
     } catch (error) {
       logger.warn(`❌ BudgetService.createTransaction failed: ${error}`);
@@ -559,12 +562,12 @@ export class BudgetService {
         updatedAt: now
       };
 
-      // Optimistic update - do not await
+      // Optimistic update - use merge:true in not-found fallback so parallel writes don't overwrite each other
       updateDoc(docRef, {
         incomeSources: arrayUnion(newSourceData),
         updatedAt: now
       }).catch(err => {
-        // If document doesn't exist, create it
+        // If document doesn't exist, create/merge it safely
         if (err.code === 'not-found') {
           setDoc(docRef, {
             id: `${source.userId}_${source.month}`,
@@ -572,11 +575,10 @@ export class BudgetService {
             month: source.month,
             createdAt: now,
             updatedAt: now,
-            incomeSources: [newSourceData],
-            allocations: {},
+            incomeSources: arrayUnion(newSourceData),
             totalIncome: 0,
             availableToBudget: 0
-          }).catch(e => logger.warn(`Failed to create monthly budget doc: ${e}`));
+          }, { merge: true }).catch(e => logger.warn(`Failed to create monthly budget doc: ${e}`));
         } else {
           logger.warn(`Create income failed: ${err}`);
         }
@@ -673,7 +675,7 @@ export class BudgetService {
         updatedAt: now
       };
 
-      // Optimistic update
+      // Optimistic update - use merge:true in not-found fallback so parallel writes don't overwrite each other
       updateDoc(docRef, updateData).catch(err => {
         if (err.code === 'not-found') {
           setDoc(docRef, {
@@ -682,11 +684,10 @@ export class BudgetService {
             month: allocation.month,
             createdAt: now,
             updatedAt: now,
-            incomeSources: [],
             allocations: { [allocation.envelopeId]: Number(allocation.budgetedAmount) },
             totalIncome: 0,
             availableToBudget: 0
-          }).catch(e => logger.warn(`Failed to create monthly budget doc: ${e}`));
+          }, { merge: true }).catch(e => logger.warn(`Failed to create monthly budget doc: ${e}`));
         } else {
           logger.warn(`Create allocation failed: ${err}`);
         }

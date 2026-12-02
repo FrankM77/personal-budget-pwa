@@ -25,8 +25,8 @@ export interface FirestoreTransaction {
   paymentMethod?: {
     id: string;
     name: string;
-    network: 'Visa' | 'Mastercard' | 'Amex';
-    last4: string;
+    network: 'Visa' | 'Mastercard' | 'Amex' | 'Cash' | 'Venmo';
+    last4?: string;
     color: string;
   };
 }

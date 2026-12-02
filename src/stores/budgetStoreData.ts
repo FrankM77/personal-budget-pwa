@@ -171,33 +171,37 @@ export const createDataSlice = ({ set, get }: SliceParams) => ({
                     }
                 }
 
-                // Build list of months from earliest to current using string math
-                // (avoids timezone issues with Date constructor parsing "YYYY-MM-DD" as UTC)
+                // Build list of prior months from earliest to current (currentMonth was already fetched above)
                 const monthsToFetch: string[] = [];
                 let [curYear, curMon] = earliestMonth.split('-').map(Number);
                 const [endYear, endMon] = state.currentMonth.split('-').map(Number);
                 while (curYear < endYear || (curYear === endYear && curMon <= endMon)) {
-                    monthsToFetch.push(`${curYear}-${String(curMon).padStart(2, '0')}`);
+                    const m = `${curYear}-${String(curMon).padStart(2, '0')}`;
+                    if (m !== state.currentMonth) {
+                        monthsToFetch.push(m);
+                    }
                     curMon++;
                     if (curMon > 12) { curMon = 1; curYear++; }
                 }
 
-                logger.log(`🐷 Fetching ${monthsToFetch.length} months of piggybank history (${earliestMonth} → ${state.currentMonth})`);
+                logger.log(`🐷 Fetching ${monthsToFetch.length} prior month(s) of piggybank history (${earliestMonth} → ${state.currentMonth})`);
 
-                const txArrays = await Promise.all(
-                    monthsToFetch.map(month =>
-                        budgetService.getTransactionsByMonth(currentUser.id, month)
-                            .catch(err => {
-                                logger.warn(`⚠️ Failed to fetch transactions for month ${month}:`, err);
-                                return [] as import('../models/types').Transaction[];
-                            })
+                const txArrays = monthsToFetch.length > 0
+                    ? await Promise.all(
+                        monthsToFetch.map(month =>
+                            budgetService.getTransactionsByMonth(currentUser.id, month)
+                                .catch(err => {
+                                    logger.warn(`⚠️ Failed to fetch transactions for month ${month}:`, err);
+                                    return [] as import('../models/types').Transaction[];
+                                })
+                        )
                     )
-                );
+                    : [];
 
-                // Filter to only piggybank transactions
-                const allTxs = txArrays.flat();
+                // Filter to only piggybank transactions (include currentMonthTransactions too)
+                const allTxs = [...txArrays.flat(), ...currentMonthTransactions];
                 allPiggybankTransactions = allTxs.filter(t => piggybankEnvelopeIds.has(t.envelopeId));
-                logger.log(`✅ Eager-loaded ${allPiggybankTransactions.length} total piggybank transactions across ${monthsToFetch.length} months`);
+                logger.log(`✅ Eager-loaded ${allPiggybankTransactions.length} total piggybank transactions across ${monthsToFetch.length + 1} month(s)`);
             }
 
             // Merge current month + piggybank transactions, deduplicated by id
@@ -589,13 +593,17 @@ export const createDataSlice = ({ set, get }: SliceParams) => ({
 
     handleUserLogout: () => {
         logger.log('🧹 Clearing user data on logout');
-        // Reset onboarding state (user-specific keys remain in localStorage)
+        // Reset all user-scoped state so nothing leaks across accounts on shared devices
         set({
             envelopes: [],
             transactions: [],
             categories: [],
+            appSettings: null,
             incomeSources: {},
             allocations: {},
+            loadedTransactionMonths: [],
+            areAllTransactionsLoaded: false,
+            currentMonth: new Date().toISOString().slice(0, 7),
             isOnboardingActive: false,
             isOnboardingCompleted: false,
             isLoading: false,

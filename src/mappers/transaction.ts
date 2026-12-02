@@ -20,8 +20,8 @@ export interface FirestoreTransaction {
   paymentMethod?: string | {
     id: string;
     name: string;
-    network: 'Visa' | 'Mastercard' | 'Amex';
-    last4: string;
+    network: 'Visa' | 'Mastercard' | 'Amex' | 'Cash' | 'Venmo';
+    last4?: string;
     color: string;
   };
   month?: string;
@@ -136,6 +136,7 @@ export const transactionUpdatesToFirestore = (tx: Transaction): Omit<FirestoreTr
     envelopeId: tx.envelopeId,
     amount: tx.amount, // Store as number
     date: Timestamp.fromDate(toDate(tx.date)),
+    month: tx.month || toMonthKey(tx.date),
     description: tx.description,
     merchant: tx.merchant || null,
     reconciled: tx.reconciled ?? false,

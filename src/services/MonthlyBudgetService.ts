@@ -329,15 +329,18 @@ export class MonthlyBudgetService {
   // Clear all data for a month
   async clearMonthData(userId: string, month: string): Promise<void> {
     try {
-      // 1. Clear the monthly budget document
+      // 1. Clear the monthly budget document (merge:true avoids not-found if doc doesn't exist)
       const docRef = doc(db, 'users', userId, 'monthlyBudgets', month);
-      await updateDoc(docRef, {
+      await setDoc(docRef, {
+        id: `${userId}_${month}`,
+        userId,
+        month,
         totalIncome: 0,
         availableToBudget: 0,
         incomeSources: [],
         allocations: {},
         updatedAt: Timestamp.now()
-      });
+      }, { merge: true });
 
       // 2. Delete all transactions for that month
       const transactionsQuery = query(

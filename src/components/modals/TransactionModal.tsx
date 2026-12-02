@@ -1,10 +1,15 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Trash, AlertTriangle } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useBudgetStore } from '../../stores/budgetStore';
 import { useToastStore } from '../../stores/toastStore';
 import type { Transaction, Envelope, PaymentSource } from '../../models/types';
 import logger from '../../utils/logger';
+import {
+  getLocalDateInputValue,
+  getMonthKeyFromDateInput,
+  parseLocalDateInput,
+} from '../../utils/dateUtils';
 import CardStack from '../ui/CardStack';
 import { SplitTransactionHelper } from '../SplitTransactionHelper';
 import '../../styles/CardStack.css';
@@ -26,10 +31,12 @@ const TransactionModal: React.FC<Props> = ({ isVisible, onClose, mode, currentEn
   const [amount, setAmount] = useState('');
   const [merchant, setMerchant] = useState('');
   const [note, setNote] = useState('');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]); // YYYY-MM-DD for input
+  const [date, setDate] = useState(() => getLocalDateInputValue()); // Local YYYY-MM-DD for input
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<PaymentSource | null>(null);
   const [selectedEnvelope, setSelectedEnvelope] = useState<Envelope | null>(null);
   const [splitAmounts, setSplitAmounts] = useState<Record<string, number>>({});
+  const [isSaving, setIsSaving] = useState(false);
+  const isSubmittingRef = useRef(false);
 
   const sortedEnvelopes = envelopes ? [...envelopes]
     .filter(env => env.isActive !== false)
@@ -69,7 +76,14 @@ const TransactionModal: React.FC<Props> = ({ isVisible, onClose, mode, currentEn
 
   // Reset or Populate when opening
   useEffect(() => {
-    if (!isVisible) return;
+    if (!isVisible) {
+      isSubmittingRef.current = false;
+      setIsSaving(false);
+      return;
+    }
+
+    isSubmittingRef.current = false;
+    setIsSaving(false);
 
     if (mode === 'edit' && initialTransaction) {
       setAmount(initialTotalAmount.toFixed(2));
@@ -86,33 +100,22 @@ const TransactionModal: React.FC<Props> = ({ isVisible, onClose, mode, currentEn
             : { [initialTransaction.envelopeId]: initialTransaction.amount }
         );
       }
-      try {
-        const d = new Date(initialTransaction.date);
-        if (!isNaN(d.getTime())) {
-          setDate(d.toISOString().split('T')[0]);
-        } else {
-          logger.warn('Invalid date in transaction:', initialTransaction.date);
-          setDate(new Date().toISOString().split('T')[0]);
-        }
-      } catch (error) {
-        logger.error('Error parsing transaction date:', error);
-        setDate(new Date().toISOString().split('T')[0]);
-      }
+      setDate(getLocalDateInputValue(initialTransaction.date));
     } else {
       setAmount('');
       setMerchant('');
       setNote('');
-      setDate(new Date().toISOString().split('T')[0]);
+      setDate(getLocalDateInputValue());
       setSelectedEnvelope(currentEnvelope); // For add/spend modes, use current envelope
       setSplitAmounts({}); // Reset split amounts for add/spend modes
-      // Don't forcefully nullify if we want to keep the default, 
-      // but CardStack relies on null to trigger default selection.
-      // With setTimeout removed, the race condition should be resolved.
     }
   }, [isVisible, mode, initialTransaction, currentEnvelope, envelopes, initialSplitAmounts, initialSelectedEnvelopeIds, initialTotalAmount, isEditingSplitGroup]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    // Prevent duplicate submissions from rapid taps or in-flight saves
+    if (isSubmittingRef.current) return;
     
     const submitStartTime = Date.now();
     logger.log('[MODAL-DEBUG] handleSubmit called', { submitStartTime, mode });
@@ -136,25 +139,29 @@ const TransactionModal: React.FC<Props> = ({ isVisible, onClose, mode, currentEn
       submitStartTime 
     });
 
-    try {
-      // Validate date against current budget month
-      const selectedDate = new Date(date);
-      const selectedMonthStr = `${selectedDate.getFullYear()}-${(selectedDate.getMonth() + 1).toString().padStart(2, '0')}`;
-      
-      if (selectedMonthStr !== currentMonth) {
-        const confirmMsg = `This transaction date (${selectedMonthStr}) does not match the current budget month (${currentMonth}). Are you sure you want to save it?`;
-        if (!window.confirm(confirmMsg)) {
-          return;
-        }
+    // Validate date against current budget month using timezone-safe YYYY-MM extraction
+    const selectedMonthStr = getMonthKeyFromDateInput(date);
+    if (selectedMonthStr !== currentMonth) {
+      const confirmMsg = `This transaction date (${selectedMonthStr}) does not match the current budget month (${currentMonth}). Are you sure you want to save it?`;
+      if (!window.confirm(confirmMsg)) {
+        return;
       }
+    }
 
+    const normalizedDateISO = parseLocalDateInput(date).toISOString();
+
+    isSubmittingRef.current = true;
+    setIsSaving(true);
+
+    try {
       if (mode === 'add') {
         logger.log('[MODAL-DEBUG] Adding income transaction...');
         await addTransaction({
           amount: numAmount,
           description: note,
           merchant: merchant || undefined,
-          date: new Date(date).toISOString(),
+          date: normalizedDateISO,
+          month: selectedMonthStr,
           envelopeId: (selectedEnvelope || currentEnvelope).id!,
           type: 'Income',
           reconciled: false,
@@ -166,7 +173,8 @@ const TransactionModal: React.FC<Props> = ({ isVisible, onClose, mode, currentEn
           amount: numAmount,
           description: note,
           merchant: merchant || undefined,
-          date: new Date(date).toISOString(),
+          date: normalizedDateISO,
+          month: selectedMonthStr,
           envelopeId: (selectedEnvelope || currentEnvelope).id!,
           type: 'Expense',
           reconciled: false,
@@ -191,7 +199,8 @@ const TransactionModal: React.FC<Props> = ({ isVisible, onClose, mode, currentEn
               amount: splitAmount,
               description: note,
               merchant: merchant || undefined,
-              date: new Date(date).toISOString(),
+              date: normalizedDateISO,
+              month: selectedMonthStr,
               envelopeId,
               type: initialTransaction.type,
               reconciled: initialTransaction.reconciled,
@@ -206,7 +215,8 @@ const TransactionModal: React.FC<Props> = ({ isVisible, onClose, mode, currentEn
             amount: numAmount,
             description: note,
             merchant: merchant || undefined,
-            date: new Date(date).toISOString(),
+            date: normalizedDateISO,
+            month: selectedMonthStr,
             envelopeId: (selectedEnvelope || currentEnvelope).id!,
             paymentMethod: selectedPaymentMethod || undefined
           });
@@ -217,6 +227,8 @@ const TransactionModal: React.FC<Props> = ({ isVisible, onClose, mode, currentEn
       });
       onClose();
     } catch (error) {
+      isSubmittingRef.current = false;
+      setIsSaving(false);
       logger.error('[MODAL-DEBUG] Error saving transaction', {
         error,
         errorMessage: error instanceof Error ? error.message : 'Unknown error',
@@ -271,9 +283,9 @@ const TransactionModal: React.FC<Props> = ({ isVisible, onClose, mode, currentEn
               <button 
                 onClick={handleSubmit} 
                 className="text-blue-600 hover:text-blue-500 dark:text-blue-400 dark:hover:text-blue-300 font-bold disabled:opacity-50"
-                disabled={!amount || parseFloat(amount) <= 0 || initialTransaction?.isAutomatic}
+                disabled={isSaving || !amount || parseFloat(amount) <= 0 || initialTransaction?.isAutomatic}
               >
-                {initialTransaction?.isAutomatic ? '' : 'Save'}
+                {initialTransaction?.isAutomatic ? '' : isSaving ? 'Saving...' : 'Save'}
               </button>
             </div>
 
@@ -351,8 +363,7 @@ const TransactionModal: React.FC<Props> = ({ isVisible, onClose, mode, currentEn
                 <div className="flex justify-between items-center mb-1">
                   <label className="block text-xs text-gray-500 dark:text-zinc-400">Date</label>
                   {(() => {
-                    const selectedDate = new Date(date);
-                    const selectedMonthStr = `${selectedDate.getFullYear()}-${(selectedDate.getMonth() + 1).toString().padStart(2, '0')}`;
+                    const selectedMonthStr = getMonthKeyFromDateInput(date);
                     if (selectedMonthStr !== currentMonth) {
                       return (
                         <div className="flex items-center text-amber-500 gap-1" title="Date is outside current budget month">

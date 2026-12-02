@@ -6,11 +6,15 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
-*.json
+functions/firebase-debug.log
+
+# Local test / scratch data
+test_data.json
 
 node_modules
 dist
 dist-ssr
+dev-dist
 *.local
 
 # Environment variables
@@ -20,9 +24,11 @@ dist-ssr
 .env.test.local
 .env.production.local
 
-# Firebase config (contains API keys)
-src/firebase.ts
+# Backup files
 src/firebase.ts.backup
+
+# AI worktrees
+.claude/
 
 # Editor directories and files
 .vscode/*
@@ -35,6 +41,6 @@ src/firebase.ts.backup
 *.sln
 *.sw?
 
-#MD files
+# Private audit docs
 securitySetup_2026_02_08.md
 projectAudit_2026_02_08.md

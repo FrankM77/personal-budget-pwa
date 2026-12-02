@@ -199,7 +199,7 @@ export const createEnvelopeSlice = ({ set, get }: SliceParams) => ({
             // 1. Delete Allocation for this month
             const allocation = state.allocations[month]?.find(a => a.envelopeId === envelopeId);
             if (allocation) {
-                await get().deleteEnvelopeAllocation(allocation.id);
+                await get().deleteEnvelopeAllocation(allocation.id, month);
             } else {
                 logger.log(`⚠️ No allocation found for envelope ${envelopeId} in ${month}`);
             }

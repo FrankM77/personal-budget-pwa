@@ -23,29 +23,28 @@ function App() {
   const [showingLaunchScreen, setShowingLaunchScreen] = useState(true);
   const [showAddTransactionModal, setShowAddTransactionModal] = useState(false);
   const [resetPasswordCode, setResetPasswordCode] = useState<string | null>(null);
-  const { appSettings, isOnboardingActive } = useBudgetStore();
-  const { isAuthenticated, isInitialized, initializeAuth, lastAuthTime, offlineGracePeriod, currentUser } = useAuthStore();
-  const { showToast } = useToastStore();
+  const [renderTimestamp] = useState(() => Date.now());
+  const appSettings = useBudgetStore((s) => s.appSettings);
+  const isOnboardingActive = useBudgetStore((s) => s.isOnboardingActive);
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const isInitialized = useAuthStore((s) => s.isInitialized);
+  const initializeAuth = useAuthStore((s) => s.initializeAuth);
+  const lastAuthTime = useAuthStore((s) => s.lastAuthTime);
+  const offlineGracePeriod = useAuthStore((s) => s.offlineGracePeriod);
+  const currentUser = useAuthStore((s) => s.currentUser);
+  const showToast = useToastStore((s) => s.showToast);
 
-  // Adaptive launch screen: dismiss once auth is ready, min 500ms, max 2000ms
+  // Adaptive launch screen: dismiss once auth is ready (max 2000ms fallback)
   useEffect(() => {
-    const minTimer = setTimeout(() => {
-      // After minimum display time, dismiss if auth is already initialized
-      if (isInitialized) {
-        setShowingLaunchScreen(false);
-      }
-    }, 500);
     const maxTimer = setTimeout(() => {
       setShowingLaunchScreen(false);
     }, 2000);
-    return () => { clearTimeout(minTimer); clearTimeout(maxTimer); };
+    return () => clearTimeout(maxTimer);
   }, []);
 
-  // Dismiss launch screen when auth initializes (if min time already passed)
   useEffect(() => {
     if (isInitialized) {
-      // Small delay to ensure min display time of ~500ms has likely passed
-      const timer = setTimeout(() => setShowingLaunchScreen(false), 100);
+      const timer = setTimeout(() => setShowingLaunchScreen(false), 150);
       return () => clearTimeout(timer);
     }
   }, [isInitialized]);
@@ -92,20 +91,15 @@ function App() {
             logger.log('🔄 User reloaded after verification');
             
             // Trigger onboarding check manually after verification success
-            const budgetStore = await import('./stores/budgetStore').then(m => m.useBudgetStore.getState());
+            const budgetStore = useBudgetStore.getState();
             logger.log('🔍 Triggering onboarding check after email verification...');
             await budgetStore.checkAndStartOnboarding();
+            showToast('Email verified successfully!', 'success');
+          } else {
+            showToast('Email verified successfully! You can now sign in.', 'success');
           }
 
-          showToast('Email verified successfully! You can now sign in.', 'success');
-          
-          // Wait 2 seconds before signing out so user can see the toast
-          setTimeout(async () => {
-            // Sign out the user so they can sign back in with verified status
-            await auth.signOut();
-          }, 2000);
-
-        } catch (error: any) {
+        } catch (error: unknown) {
           logger.error('❌ Email verification failed:', error);
           showToast('Email verification failed. The link may be expired or invalid.', 'error');
         }
@@ -113,17 +107,17 @@ function App() {
     };
 
     handleUrlActions();
-  }, []);
+  }, [showToast]);
 
   // Theme effect: toggle html.dark based on app settings theme preference
   useEffect(() => {
     const root = document.documentElement;
     const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    const activeTheme = appSettings?.theme ?? 'system';
 
     const applyTheme = () => {
-      const currentTheme = appSettings?.theme ?? 'system';
       const systemPrefersDark = mediaQuery.matches;
-      const isDark = currentTheme === 'dark' || (currentTheme === 'system' && systemPrefersDark);
+      const isDark = activeTheme === 'dark' || (activeTheme === 'system' && systemPrefersDark);
       if (isDark) {
         root.classList.add('dark');
       } else {
@@ -133,13 +127,13 @@ function App() {
 
     applyTheme();
 
-    if (appSettings?.theme === 'system') {
+    if (activeTheme === 'system') {
       mediaQuery.addEventListener('change', applyTheme);
       return () => mediaQuery.removeEventListener('change', applyTheme);
     }
 
     return undefined;
-  }, [appSettings]);
+  }, [appSettings?.theme]);
 
   // Font Size effect: Adjust root font size based on settings
   useEffect(() => {
@@ -219,8 +213,10 @@ function App() {
 
   // Check if using offline grace period
   const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+  const elapsedSinceAuth = lastAuthTime ? renderTimestamp - lastAuthTime : 0;
   const isUsingGracePeriod = isOffline && isAuthenticated && lastAuthTime &&
-    (Date.now() - lastAuthTime) < offlineGracePeriod;
+    elapsedSinceAuth < offlineGracePeriod;
+  const graceDaysRemaining = Math.ceil((offlineGracePeriod - elapsedSinceAuth) / (24 * 60 * 60 * 1000));
 
   // Main App View
   return (
@@ -246,7 +242,7 @@ function App() {
               <div className="ml-3">
                 <p className="text-sm">
                   <strong>Offline Access:</strong> You're using cached authentication. Expires in{' '}
-                  {Math.ceil((offlineGracePeriod - (Date.now() - lastAuthTime!)) / (24 * 60 * 60 * 1000))}{' '}
+                  {graceDaysRemaining}{' '}
                   days. Connect to internet to refresh.
                 </p>
               </div>

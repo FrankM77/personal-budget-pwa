@@ -1,9 +1,10 @@
 import React, { Suspense, lazy } from 'react';
-import { Routes, Route, useLocation } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { EnvelopeListView } from '../views/EnvelopeListView';
 import EnvelopeDetail from '../views/EnvelopeDetail';
 import { AddTransactionView } from '../views/AddTransactionView';
+import { EmailVerificationView } from '../views/EmailVerificationView';
 import { ErrorBoundary } from './ErrorBoundary';
 
 // Retry wrapper: if a lazy chunk fails to load (stale SW cache after deploy),
@@ -30,7 +31,6 @@ const SettingsView = lazyWithRetry(() => import('../views/SettingsView').then(m 
 const CategorySettingsView = lazyWithRetry(() => import('../views/CategorySettingsView').then(m => ({ default: m.CategorySettingsView })));
 const AddEnvelopeView = lazyWithRetry(() => import('../views/AddEnvelopeView').then(m => ({ default: m.AddEnvelopeView })));
 const TransactionHistoryView = lazyWithRetry(() => import('../views/TransactionHistoryView').then(m => ({ default: m.TransactionHistoryView })));
-const EmailVerificationView = lazyWithRetry(() => import('../views/EmailVerificationView').then(m => ({ default: m.EmailVerificationView })));
 const AnalyticsView = lazyWithRetry(() => import('../views/AnalyticsView').then(m => ({ default: m.AnalyticsView })));
 const BudgetBreakdownView = lazyWithRetry(() => import('../views/BudgetBreakdownView').then(m => ({ default: m.BudgetBreakdownView })));
 const ReportsView = lazyWithRetry(() => import('../views/ReportsView').then(m => ({ default: m.ReportsView })));
@@ -172,6 +172,7 @@ export const AppRoutes = () => {
             </PageTransition>
           }
         />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </AnimatePresence>
     </Suspense>

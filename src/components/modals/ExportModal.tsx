@@ -100,8 +100,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               .join(', ');
             
             // Export as single row with combined envelope info
-            let safeMerchant = (t.merchant || '').replace(/"/g, '""');
-            let safeNotes = (t.notes || '').replace(/"/g, '""');
+            const safeMerchant = (t.merchant || '').replace(/"/g, '""');
+            const safeNotes = (t.notes || '').replace(/"/g, '""');
             
             let paymentMethodStr = '';
             if (t.paymentMethod) {
@@ -140,8 +140,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             const envName = env?.name || 'Unknown';
             const reconciled = t.reconciled || false;
             
-            let safeMerchant = (t.merchant || '').replace(/"/g, '""');
-            let safeNotes = (t.notes || '').replace(/"/g, '""');
+            const safeMerchant = (t.merchant || '').replace(/"/g, '""');
+            const safeNotes = (t.notes || '').replace(/"/g, '""');
             
             let paymentMethodStr = '';
             if (t.paymentMethod) {

@@ -51,17 +51,27 @@ class Logger {
     };
   }
 
+  private cachedUserId: string | undefined;
+  private lastUserIdCheck = 0;
+
   private getUserId(): string | undefined {
-    // Try to get current user ID from auth store or localStorage
+    // Refresh cached user ID at most once every 5 seconds to avoid localStorage + JSON.parse on every log
+    const now = Date.now();
+    if (now - this.lastUserIdCheck < 5000) {
+      return this.cachedUserId;
+    }
+    this.lastUserIdCheck = now;
     try {
-      const authData = localStorage.getItem('auth-storage');
+      const authData = typeof localStorage !== 'undefined' ? localStorage.getItem('auth-storage') : null;
       if (authData) {
         const parsed = JSON.parse(authData);
-        return parsed.state?.user?.uid;
+        this.cachedUserId = parsed.state?.currentUser?.id ?? parsed.state?.user?.uid;
+        return this.cachedUserId;
       }
     } catch {
       // Ignore errors
     }
+    this.cachedUserId = undefined;
     return undefined;
   }
 
@@ -76,7 +86,12 @@ class Logger {
     // Notify subscribers
     this.notifySubscribers();
 
-    // Also log to console for development
+    // Only emit DEBUG/INFO to console in dev; always emit WARN/ERROR
+    const isDev = typeof import.meta !== 'undefined' && import.meta.env?.DEV;
+    if (!isDev && entry.level < LOG_LEVELS.WARN) {
+      return;
+    }
+
     const levelNames = ['DEBUG', 'INFO', 'WARN', 'ERROR'];
     const levelName = levelNames[entry.level];
     const consoleMethod = entry.level === LOG_LEVELS.ERROR ? 'error' : 

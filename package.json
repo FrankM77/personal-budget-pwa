@@ -7,15 +7,15 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "build:firebase": "tsc && vite build --base=/",
+    "build:firebase": "tsc -b && vite build --mode firebase --base=/",
     "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "preview": "vite preview",
     "predeploy": "npm run build",
     "deploy": "gh-pages -d dist -r https://github.com/FrankM77/personal-budget-pwa.git"
   },
   "dependencies": {
-    "@types/uuid": "^10.0.0",
-    "dotenv": "^17.2.3",
     "firebase": "12.9.0",
     "framer-motion": "^12.23.24",
     "lucide-react": "^0.554.0",
@@ -25,7 +25,6 @@
     "react-router-dom": "^7.9.6",
     "recharts": "^3.6.0",
     "use-long-press": "^3.3.0",
-    "uuid": "^13.0.0",
     "zustand": "^5.0.8"
   },
   "devDependencies": {
@@ -47,6 +46,7 @@
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.46.4",
     "vite": "^7.2.4",
-    "vite-plugin-pwa": "^1.1.0"
+    "vite-plugin-pwa": "^1.1.0",
+    "vitest": "^5.1.2"
   }
 }

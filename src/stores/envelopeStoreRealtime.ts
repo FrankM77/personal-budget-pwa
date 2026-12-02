@@ -1,7 +1,6 @@
 import { TransactionService } from '../services/TransactionService';
 import { pendingTransactionDeletions } from './budgetStoreTransactions';
 import { EnvelopeService } from '../services/EnvelopeService';
-import { DistributionTemplateService } from '../services/DistributionTemplateService';
 import { AppSettingsService } from '../services/AppSettingsService';
 import { CategoryService } from '../services/CategoryService';
 import { budgetService } from '../services/budgetService';
@@ -76,20 +75,7 @@ const setupRealtimeSubscriptions = (budgetStore: any, userId: string) => {
   const unsubscribeEnvelopes = EnvelopeService.subscribeToEnvelopes(userId, (firebaseEnvelopes) => {
     logger.log('🔄 Real-time sync: Envelopes updated', firebaseEnvelopes.length);
     const envelopes = firebaseEnvelopes.map(convertFirebaseEnvelope);
-    
-    // Get current state to preserve locally deleted envelopes
-    const currentState = budgetStore.getState();
-    const currentEnvelopeIds = new Set(currentState.envelopes.map((env: Envelope) => env.id));
-    const firebaseEnvelopeIds = new Set(envelopes.map((env: Envelope) => env.id));
-    
-    // Only update with envelopes that exist in Firebase and weren't locally deleted
-    // This preserves local deletions until they sync with Firebase
-    const updatedEnvelopes = [
-      ...envelopes.filter((env: Envelope) => currentEnvelopeIds.has(env.id)), // Keep Firebase envelopes that exist locally
-      ...currentState.envelopes.filter((env: Envelope) => !firebaseEnvelopeIds.has(env.id)) // Keep locally deleted envelopes
-    ];
-    
-    budgetStore.setState({ envelopes: updatedEnvelopes });
+    budgetStore.setState({ envelopes });
   });
 
   // Transaction unsubscribers map (managed per month)
@@ -102,36 +88,28 @@ const setupRealtimeSubscriptions = (budgetStore: any, userId: string) => {
       logger.log(`🔄 Real-time sync: Transactions updated for ${month}`, firebaseTransactions.length);
       
       const currentState = budgetStore.getState();
+      const firebaseTxIds = new Set(firebaseTransactions.map((tx: any) => tx.id));
+
+      // Prune pending deletions that Firestore has already removed
+      for (const deletedId of Array.from(pendingTransactionDeletions)) {
+        if (!firebaseTxIds.has(deletedId)) {
+          pendingTransactionDeletions.delete(deletedId);
+        }
+      }
       
       // Filter out transactions that have been optimistically deleted locally
       // but may not yet be reflected in Firestore's snapshot
       const filteredFirebaseTransactions = firebaseTransactions.filter((tx: any) => {
-        if (pendingTransactionDeletions.has(tx.id)) {
-          return false; // Don't add back optimistically deleted transactions
-        }
-        return true;
+        return !pendingTransactionDeletions.has(tx.id);
       });
       
-      // Preserve piggybank transactions from this month — they are eager-loaded
-      // by init() and should not be wiped by the real-time listener replacing
-      // this month's transactions. Piggybank txs are the single source of truth
-      // for piggybank balances and must persist across listener updates.
-      const piggybankEnvelopeIds = new Set(
-        (currentState.envelopes || [])
-          .filter((e: any) => e.isPiggybank)
-          .map((e: any) => e.id)
-      );
-      const piggybankTxsThisMonth = currentState.transactions.filter((tx: any) =>
-        tx.month === month && piggybankEnvelopeIds.has(tx.envelopeId)
-      );
       const otherMonthsTransactions = currentState.transactions.filter((tx: any) => tx.month !== month);
 
-      // Merge: other months + preserved piggybank txs + fresh Firebase txs (deduped)
+      // Merge: other months + fresh Firebase txs for this month (deduped)
       const mergedMap = new Map<string, any>();
-      [...otherMonthsTransactions, ...piggybankTxsThisMonth, ...filteredFirebaseTransactions]
+      [...otherMonthsTransactions, ...filteredFirebaseTransactions]
         .forEach((tx: any) => mergedMap.set(tx.id, tx));
       const updatedTransactions = Array.from(mergedMap.values());
-
 
       budgetStore.setState({ transactions: updatedTransactions });
     });
@@ -162,11 +140,6 @@ const setupRealtimeSubscriptions = (budgetStore: any, userId: string) => {
     }
     
     budgetStore.setState({ categories: uniqueCategories });
-  });
-
-  // Subscribe to distribution templates
-  const unsubscribeTemplates = DistributionTemplateService.subscribeToDistributionTemplates(userId, (firebaseTemplates) => {
-    logger.log('🔄 Real-time sync: Templates updated from Firebase', firebaseTemplates.length);
   });
 
   // Subscribe to app settings
@@ -215,7 +188,6 @@ const setupRealtimeSubscriptions = (budgetStore: any, userId: string) => {
     envelopes: unsubscribeEnvelopes,
     transactionMonths: transactionUnsubscribers,
     categories: unsubscribeCategories,
-    templates: unsubscribeTemplates,
     settings: unsubscribeSettings,
     monthlyBudget: unsubscribeMonthlyBudget,
     setupTransactionSubscription // Expose this so it can be called when loadedTransactionMonths changes
@@ -257,11 +229,16 @@ export const setupEnvelopeStoreRealtime = (params: {
     setupRealtimeSubscriptions(useBudgetStore, getCurrentUserId());
   }
 
+  // Track subscribed months and active monthlyBudget month
+  let lastProcessedMonths: string[] = [];
+  let lastSubscribedCurrentMonth: string | null = useBudgetStore.getState().currentMonth || null;
+
   // Listen for authentication changes
   useAuthStore.subscribe((state) => {
     if (state.isAuthenticated && state.currentUser) {
       // User has logged in, set up real-time subscriptions
       logger.log('✅ User authenticated, setting up real-time subscriptions');
+      lastSubscribedCurrentMonth = useBudgetStore.getState().currentMonth || null;
       setupRealtimeSubscriptions(useBudgetStore, getCurrentUserId());
     } else if (!state.isAuthenticated && !state.isLoading) {
       // User has logged out, clear their data and unsubscribe
@@ -278,36 +255,36 @@ export const setupEnvelopeStoreRealtime = (params: {
         }
 
         if (unsubscribers.categories) unsubscribers.categories();
-        if (unsubscribers.templates) unsubscribers.templates();
         if (unsubscribers.settings) unsubscribers.settings();
         if (unsubscribers.monthlyBudget) unsubscribers.monthlyBudget();
         delete (window as any).__firebaseUnsubscribers;
         logger.log('🧹 Cleaned up Firebase subscriptions');
       }
 
+      lastProcessedMonths = [];
+      lastSubscribedCurrentMonth = null;
+      pendingTransactionDeletions.clear();
       useBudgetStore.getState().handleUserLogout();
     }
   });
 
   // Listen for month changes and new lazy-loaded months
-  let lastProcessedMonths: string[] = [];
   useBudgetStore.subscribe((state) => {
     // Check auth state from the auth store (not budget store which doesn't have isAuthenticated)
     const authState = useAuthStore.getState();
-    if (!authState.isAuthenticated) return;
+    if (!authState.isAuthenticated || !(window as any).__firebaseUnsubscribers) return;
+
+    const unsubscribers = (window as any).__firebaseUnsubscribers;
 
     const currentMonths = Array.from(new Set([
       state.currentMonth,
       ...(state.loadedTransactionMonths || [])
     ])).filter(Boolean).sort();
 
-    // Check if we have new months to subscribe to
+    // Subscribe to any newly loaded transaction months
     const hasNewMonths = currentMonths.some(m => !lastProcessedMonths.includes(m));
-    
-    if (hasNewMonths && (window as any).__firebaseUnsubscribers) {
-      const unsubscribers = (window as any).__firebaseUnsubscribers;
+    if (hasNewMonths) {
       const setupTxSub = unsubscribers.setupTransactionSubscription;
-      
       if (setupTxSub) {
         currentMonths.forEach(month => {
           if (!lastProcessedMonths.includes(month)) {
@@ -315,31 +292,33 @@ export const setupEnvelopeStoreRealtime = (params: {
           }
         });
       }
-
-      // Also handle the monthlyBudget subscription update if currentMonth changed
-      const lastMonth = lastProcessedMonths.find(m => m === state.currentMonth) ? state.currentMonth : null;
-      if (state.currentMonth && lastMonth !== state.currentMonth) {
-        const userId = getCurrentUserId();
-        if (userId && unsubscribers.monthlyBudget) {
-          unsubscribers.monthlyBudget();
-          unsubscribers.monthlyBudget = budgetService.subscribeToMonthlyBudget(userId, state.currentMonth, (data) => {
-            logger.log(`🔄 Real-time sync: Monthly budget updated for ${state.currentMonth}`);
-            const currentState = useBudgetStore.getState();
-            useBudgetStore.setState({ 
-              incomeSources: {
-                ...currentState.incomeSources,
-                [state.currentMonth]: data.incomeSources
-              },
-              allocations: {
-                ...currentState.allocations,
-                [state.currentMonth]: data.allocations
-              }
-            });
-          });
-        }
-      }
-      
       lastProcessedMonths = currentMonths;
+    }
+
+    // Always re-subscribe monthlyBudget whenever currentMonth changes (even when revisiting an earlier month)
+    if (state.currentMonth && state.currentMonth !== lastSubscribedCurrentMonth) {
+      const userId = getCurrentUserId();
+      const targetMonth = state.currentMonth;
+      if (userId) {
+        if (unsubscribers.monthlyBudget) {
+          unsubscribers.monthlyBudget();
+        }
+        lastSubscribedCurrentMonth = targetMonth;
+        unsubscribers.monthlyBudget = budgetService.subscribeToMonthlyBudget(userId, targetMonth, (data) => {
+          logger.log(`🔄 Real-time sync: Monthly budget updated for ${targetMonth}`);
+          const currentState = useBudgetStore.getState();
+          useBudgetStore.setState({ 
+            incomeSources: {
+              ...currentState.incomeSources,
+              [targetMonth]: data.incomeSources
+            },
+            allocations: {
+              ...currentState.allocations,
+              [targetMonth]: data.allocations
+            }
+          });
+        });
+      }
     }
   });
 };

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { AlertTriangle, Mic } from 'lucide-react';
 import { useBudgetStore } from '../stores/budgetStore';
 import { useToastStore } from '../stores/toastStore';
@@ -7,6 +7,11 @@ import CardStack from '../components/ui/CardStack';
 import { useSiriQuery } from '../hooks/useSiriQuery';
 import { parseSiriQuery } from '../services/SiriService';
 import type { PaymentSource } from '../models/types';
+import {
+  getLocalDateInputValue,
+  getMonthKeyFromDateInput,
+  parseLocalDateInput,
+} from '../utils/dateUtils';
 import '../styles/CardStack.css';
 import logger from '../utils/logger';
 
@@ -120,17 +125,14 @@ export const AddTransactionView: React.FC<AddTransactionViewProps> = ({ onClose,
   const [siriPrefilled, setSiriPrefilled] = useState(false);
   const [storedSiriQueryText, setStoredSiriQueryText] = useState<string | null>(null);
   // Initialize with LOCAL date string to ensure "today" is actually today for the user
-  const [date, setDate] = useState(() => {
-    const now = new Date();
-    return new Date(now.getTime() - (now.getTimezoneOffset() * 60000))
-      .toISOString()
-      .split('T')[0];
-  });
+  const [date, setDate] = useState(() => getLocalDateInputValue());
   const [transactionType, setTransactionType] = useState<'income' | 'expense'>('expense');
   const [splitAmounts, setSplitAmounts] = useState<Record<string, number>>({});
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<PaymentSource | null>(null);
   const [hasUserSelectedPayment, setHasUserSelectedPayment] = useState(false);
   const [siriEnvelopeId, setSiriEnvelopeId] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const isSubmittingRef = useRef(false);
 
   // Pre-fill form when Siri parsed data arrives
   useEffect(() => {
@@ -165,27 +167,26 @@ export const AddTransactionView: React.FC<AddTransactionViewProps> = ({ onClose,
   // Form submission
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isFormValid) return;
+    if (!isFormValid || isSubmittingRef.current) return;
     
-    // Properly handle the date to avoid timezone issues
-    const [year, month, day] = date.split('-').map(Number);
-    const transactionDate = new Date(year, month - 1, day, 12, 0, 0); // Use noon to avoid timezone issues
+    // Properly handle the date as local noon to avoid timezone issues
+    const transactionDate = parseLocalDateInput(date);
+    const selectedMonthStr = getMonthKeyFromDateInput(date);
     
     logger.log('📅 Selected date:', date);
     logger.log('📅 Parsed date:', transactionDate.toISOString());
 
-    try {
-      // Validate date against current budget month
-      const [y, m] = date.split('-').map(Number);
-      const selectedMonthStr = `${y}-${m.toString().padStart(2, '0')}`;
-      
-      if (selectedMonthStr !== currentMonth) {
-        const confirmMsg = `This transaction date (${selectedMonthStr}) does not match the current budget month (${currentMonth}). Are you sure you want to save it?`;
-        if (!window.confirm(confirmMsg)) {
-          return;
-        }
+    if (selectedMonthStr !== currentMonth) {
+      const confirmMsg = `This transaction date (${selectedMonthStr}) does not match the current budget month (${currentMonth}). Are you sure you want to save it?`;
+      if (!window.confirm(confirmMsg)) {
+        return;
       }
+    }
 
+    isSubmittingRef.current = true;
+    setIsSaving(true);
+
+    try {
       // Create a transaction for each split
       const splitEntries = Object.entries(splitAmounts).filter(([_key, amt]) => amt > 0);
       
@@ -201,6 +202,7 @@ export const AddTransactionView: React.FC<AddTransactionViewProps> = ({ onClose,
             description: note,
             merchant: merchant || undefined,
             date: transactionDate.toISOString(),
+            month: selectedMonthStr,
             envelopeId,
             type: transactionType === 'income' ? 'Income' : 'Expense',
             reconciled: false,
@@ -221,6 +223,8 @@ export const AddTransactionView: React.FC<AddTransactionViewProps> = ({ onClose,
         window.location.hash = '#/';
       }
     } catch (error) {
+      isSubmittingRef.current = false;
+      setIsSaving(false);
       logger.error('Error saving transaction:', error);
       showToast(
         'Failed to save transaction: ' + (error instanceof Error ? error.message : 'Unknown error'),
@@ -257,10 +261,10 @@ export const AddTransactionView: React.FC<AddTransactionViewProps> = ({ onClose,
         <h1 className="text-lg font-semibold text-gray-900 dark:text-white">New Transaction</h1>
         <button
           onClick={handleSubmit}
-          disabled={!isFormValid}
+          disabled={!isFormValid || isSaving}
           className="text-blue-600 dark:text-blue-400 font-bold disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          Save
+          {isSaving ? 'Saving...' : 'Save'}
         </button>
       </header>
 
@@ -390,8 +394,7 @@ export const AddTransactionView: React.FC<AddTransactionViewProps> = ({ onClose,
             <div className="flex justify-between items-center mb-1">
               <label className="block text-xs text-gray-500 dark:text-zinc-400">Date</label>
               {(() => {
-                const [y, m] = date.split('-').map(Number);
-                const selectedMonthStr = `${y}-${m.toString().padStart(2, '0')}`;
+                const selectedMonthStr = getMonthKeyFromDateInput(date);
                 if (selectedMonthStr !== currentMonth) {
                   return (
                     <div className="flex items-center text-amber-500 gap-1" title="Date is outside current budget month">

@@ -108,7 +108,13 @@ export const createTransactionSlice = ({ set, get }: SliceParams) => {
             if (oldTx) {
                 const oldEffect = oldTx.type === 'Income' ? oldTx.amount : -oldTx.amount;
                 const newEffect = updatedTransaction.type === 'Income' ? updatedTransaction.amount : -updatedTransaction.amount;
-                updatePiggybankBalance(updatedTransaction.envelopeId, newEffect - oldEffect);
+                if (oldTx.envelopeId !== updatedTransaction.envelopeId) {
+                    // Transaction moved between envelopes: reverse old envelope and apply to new envelope
+                    updatePiggybankBalance(oldTx.envelopeId, -oldEffect);
+                    updatePiggybankBalance(updatedTransaction.envelopeId, newEffect);
+                } else {
+                    updatePiggybankBalance(updatedTransaction.envelopeId, newEffect - oldEffect);
+                }
             }
 
             logger.log('✅ Updated transaction:', transaction.id);
@@ -334,9 +340,13 @@ export const createTransactionSlice = ({ set, get }: SliceParams) => {
             // balances show 0 on initial load because transactions (including automatic "Budgeted" 
             // transactions) are lazy-loaded.
             if (month === state.currentMonth && !state.loadedTransactionMonths.includes(month)) {
-                // Don't await - let it fetch in background. The balance will update when data arrives.
-                get().fetchTransactionsForMonth(month);
-                logger.log(`🔧 getEnvelopeBalance: Triggering fetch for unloaded month ${month}`);
+                // Schedule fetch outside render to avoid mutating Zustand state during render
+                queueMicrotask(() => {
+                    const latest = get();
+                    if (!latest.loadedTransactionMonths.includes(month) && !latest.areAllTransactionsLoaded) {
+                        latest.fetchTransactionsForMonth(month);
+                    }
+                });
             }
 
             const envelopeTransactions = state.transactions.filter(t => 
