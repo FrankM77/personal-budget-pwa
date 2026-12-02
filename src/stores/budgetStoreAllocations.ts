@@ -1,13 +1,81 @@
 import { BudgetService } from '../services/budgetService';
 import { useAuthStore } from './authStore';
 import { requireAuth } from '../utils/requireAuth';
+import { toMonthKey } from '../utils/dateUtils';
 import logger from '../utils/logger';
 import type { IncomeSource, EnvelopeAllocation } from '../models/types';
 import type { SliceParams } from './budgetStoreTypes';
 
 const budgetService = BudgetService.getInstance();
 
-export const createAllocationSlice = ({ set, get }: SliceParams) => ({
+const ALLOCATION_TX_DESCRIPTIONS = new Set([
+    'Budgeted',
+    'Monthly Budget Allocation',
+    'Monthly Allocation',
+    'Piggybank Contribution',
+]);
+
+export const createAllocationSlice = ({ set, get }: SliceParams) => {
+    // Ensures at most ONE automatic allocation transaction exists for (envelopeId, targetMonth),
+    // automatically removing any duplicate "Budgeted" / "Piggybank Contribution" transactions.
+    const syncAllocationTransaction = async (
+        envelopeId: string,
+        targetMonth: string,
+        budgetedAmount: number,
+        isPiggybank: boolean,
+        isPaused: boolean
+    ): Promise<void> => {
+        const matchingTxs = get().transactions.filter(t => {
+            if (t.envelopeId !== envelopeId) return false;
+            const txMonth = t.month || toMonthKey(t.date);
+            if (txMonth !== targetMonth) return false;
+            return ALLOCATION_TX_DESCRIPTIONS.has(t.description);
+        });
+
+        const shouldExist = budgetedAmount > 0 && !(isPiggybank && isPaused);
+        const targetDescription = isPiggybank ? 'Piggybank Contribution' : 'Budgeted';
+
+        if (!shouldExist) {
+            for (const tx of matchingTxs) {
+                await get().deleteTransaction(tx.id);
+            }
+            return;
+        }
+
+        if (matchingTxs.length > 0) {
+            const [primary, ...duplicates] = matchingTxs;
+            // Remove any duplicate automatic allocation transactions first
+            for (const dup of duplicates) {
+                logger.warn(`🧹 Removing duplicate allocation transaction ${dup.id} (${dup.description}: ${dup.amount}) for ${envelopeId} in ${targetMonth}`);
+                await get().deleteTransaction(dup.id);
+            }
+            if (
+                primary.amount !== budgetedAmount ||
+                primary.description !== targetDescription ||
+                !primary.isAutomatic
+            ) {
+                await get().updateTransaction({
+                    ...primary,
+                    amount: budgetedAmount,
+                    description: targetDescription,
+                    isAutomatic: true,
+                });
+            }
+        } else {
+            await get().addTransaction({
+                description: targetDescription,
+                amount: budgetedAmount,
+                envelopeId,
+                type: 'Income',
+                month: targetMonth,
+                date: `${targetMonth}-01T12:00:00`,
+                reconciled: false,
+                isAutomatic: true,
+            });
+        }
+    };
+
+    return {
     addIncomeSource: async (month: string, source: Omit<IncomeSource, 'id'>): Promise<void> => {
         try {
             set({ isLoading: true, error: null });
@@ -279,61 +347,14 @@ export const createAllocationSlice = ({ set, get }: SliceParams) => ({
                 updatedAt: new Date().toISOString()
             });
             
-            // For piggybanks, also create a monthly transaction if budgetedAmount > 0
-            if (isPiggybank && budgetedAmount > 0 && !envelope?.piggybankConfig?.paused) {
-                const existingTransaction = get().transactions.find(t => 
-                    t.envelopeId === envelopeId && 
-                    t.month === targetMonth &&
-                    (t.description === 'Monthly Allocation' || t.description === 'Piggybank Contribution')
-                );
-                
-                if (existingTransaction) {
-                    await get().updateTransaction({
-                        ...existingTransaction,
-                        amount: budgetedAmount,
-                        description: 'Piggybank Contribution'
-                    });
-                } else {
-                    await get().addTransaction({
-                        description: 'Piggybank Contribution',
-                        amount: budgetedAmount,
-                        envelopeId: envelopeId,
-                        type: 'Income' as const,
-                        month: targetMonth,
-                        date: `${targetMonth}-01T00:00:00`,
-                        reconciled: false,
-                        isAutomatic: true
-                    });
-                }
-            }
-            
-            // For regular spending envelopes, create/update Budgeted transaction
-            if (!isPiggybank && budgetedAmount > 0) {
-                const existingTransaction = get().transactions.find(t => 
-                    t.envelopeId === envelopeId && 
-                    t.month === targetMonth &&
-                    (t.description === 'Monthly Budget Allocation' || t.description === 'Budgeted')
-                );
-                
-                if (existingTransaction) {
-                    await get().updateTransaction({
-                        ...existingTransaction,
-                        amount: budgetedAmount,
-                        description: 'Budgeted'
-                    });
-                } else {
-                    await get().addTransaction({
-                        description: 'Budgeted',
-                        amount: budgetedAmount,
-                        envelopeId: envelopeId,
-                        type: 'Income' as const,
-                        month: targetMonth,
-                        date: `${targetMonth}-01T00:00:00`,
-                        reconciled: false,
-                        isAutomatic: true
-                    });
-                }
-            }
+            // Sync the single automatic allocation transaction (deduplicating any leftovers)
+            await syncAllocationTransaction(
+                envelopeId,
+                targetMonth,
+                budgetedAmount,
+                isPiggybank,
+                !!envelope?.piggybankConfig?.paused
+            );
             
             logger.log('✅ Envelope allocation set successfully');
             
@@ -422,76 +443,15 @@ export const createAllocationSlice = ({ set, get }: SliceParams) => ({
                 isLoading: false
             }));
             
-            // For piggybanks, also update the monthly transaction if budgetedAmount changed
-            if (isPiggybank && updates.budgetedAmount !== undefined) {
-                // Find the existing monthly transaction
-                const existingTransaction = get().transactions.find(t => 
-                    t.envelopeId === allocation.envelopeId && 
-                    t.month === targetMonth &&
-                    (t.description === 'Monthly Allocation' || t.description === 'Piggybank Contribution')
+            // Sync the single automatic allocation transaction (deduplicating any leftovers)
+            if (updates.budgetedAmount !== undefined) {
+                await syncAllocationTransaction(
+                    allocation.envelopeId,
+                    targetMonth,
+                    updates.budgetedAmount,
+                    !!isPiggybank,
+                    !!envelope?.piggybankConfig?.paused
                 );
-                
-                if (existingTransaction) {
-                    if (updates.budgetedAmount > 0 && !envelope?.piggybankConfig?.paused) {
-                        // Update existing transaction
-                        await get().updateTransaction({
-                            ...existingTransaction,
-                            amount: updates.budgetedAmount,
-                            description: 'Piggybank Contribution' // Force update description
-                        });
-                    } else if (updates.budgetedAmount === 0 || envelope?.piggybankConfig?.paused) {
-                        // Delete transaction if amount is 0 or piggybank is paused
-                        await get().deleteTransaction(existingTransaction.id);
-                    }
-                } else if (updates.budgetedAmount > 0 && !envelope?.piggybankConfig?.paused) {
-                    // Create new transaction if none exists and amount > 0
-                    await get().addTransaction({
-                        description: 'Piggybank Contribution',
-                        amount: updates.budgetedAmount,
-                        envelopeId: allocation.envelopeId,
-                        type: 'Income',
-                        month: targetMonth,
-                        date: `${targetMonth}-01T00:00:00`,
-                        reconciled: false,
-                        isAutomatic: true
-                    });
-                }
-            }
-            
-            // For regular spending envelopes, create/update Budgeted transaction
-            if (!isPiggybank && updates.budgetedAmount !== undefined) {
-                // Find the existing Budgeted transaction
-                const existingTransaction = get().transactions.find(t => 
-                    t.envelopeId === allocation.envelopeId && 
-                    t.month === targetMonth &&
-                    (t.description === 'Monthly Budget Allocation' || t.description === 'Budgeted')
-                );
-                
-                if (existingTransaction) {
-                    if (updates.budgetedAmount > 0) {
-                        // Update existing transaction
-                        await get().updateTransaction({
-                            ...existingTransaction,
-                            amount: updates.budgetedAmount,
-                            description: 'Budgeted' // Force update description
-                        });
-                    } else if (updates.budgetedAmount === 0) {
-                        // Delete transaction if amount is 0
-                        await get().deleteTransaction(existingTransaction.id);
-                    }
-                } else if (updates.budgetedAmount > 0) {
-                    // Create new transaction if none exists and amount > 0
-                    await get().addTransaction({
-                        description: 'Budgeted',
-                        amount: updates.budgetedAmount,
-                        envelopeId: allocation.envelopeId,
-                        type: 'Income',
-                        month: targetMonth,
-                        date: `${targetMonth}-01T00:00:00`,
-                        reconciled: false,
-                        isAutomatic: true
-                    });
-                }
             }
             
             logger.log('✅ Updated envelope allocation:', id);
@@ -564,4 +524,5 @@ export const createAllocationSlice = ({ set, get }: SliceParams) => ({
             throw error;
         }
     },
-});
+    };
+};

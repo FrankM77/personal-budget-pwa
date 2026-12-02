@@ -555,4 +555,99 @@ describe('budgetStore transaction & allocation regression tests', () => {
     await store.get().updatePiggybankContribution('pb-1', 250);
     expect(await store.get().refreshAvailableToBudget()).toBe(750);
   });
+
+  it('deduplicates hidden automatic Budgeted + Piggybank Contribution transactions in the same month', async () => {
+    const store = createTestStore({
+      currentMonth: '2026-12',
+      envelopes: [
+        {
+          id: 'pb-subs',
+          name: 'Subscriptions',
+          currentBalance: 252,
+          lastUpdated: '2026-12-01T00:00:00.000Z',
+          isActive: true,
+          orderIndex: 0,
+          isPiggybank: true,
+          piggybankConfig: {
+            monthlyContribution: 220,
+            startMonth: '2026-12',
+            paused: false,
+          },
+        },
+      ],
+      allocations: {
+        '2026-12': [
+          {
+            id: 'pb-subs',
+            userId: 'user-1',
+            envelopeId: 'pb-subs',
+            month: '2026-12',
+            budgetedAmount: 220,
+            createdAt: '2026-12-01T00:00:00.000Z',
+            updatedAt: '2026-12-01T00:00:00.000Z',
+          },
+        ],
+      },
+      transactions: [
+        {
+          id: 'tx-dup-1',
+          userId: 'user-1',
+          envelopeId: 'pb-subs',
+          amount: 220,
+          date: '2026-12-01T00:00:00',
+          month: '2026-12',
+          description: 'Budgeted',
+          type: 'Income',
+          reconciled: false,
+          isAutomatic: true,
+        },
+        {
+          id: 'tx-dup-2',
+          userId: 'user-1',
+          envelopeId: 'pb-subs',
+          amount: 220,
+          date: '2026-12-01T00:00:00',
+          month: '2026-12',
+          description: 'Piggybank Contribution',
+          type: 'Income',
+          reconciled: false,
+          isAutomatic: true,
+        },
+        {
+          id: 'tx-g1-spend',
+          userId: 'user-1',
+          envelopeId: 'pb-subs',
+          amount: 199.99,
+          date: '2026-12-01T12:00:00.000Z',
+          month: '2026-12',
+          description: 'Google one annual',
+          type: 'Expense',
+          reconciled: false,
+        },
+        {
+          id: 'tx-g1-refund',
+          userId: 'user-1',
+          envelopeId: 'pb-subs',
+          amount: 11.99,
+          date: '2026-12-01T12:00:00.000Z',
+          month: '2026-12',
+          description: 'Google one',
+          type: 'Income',
+          reconciled: false,
+        },
+      ],
+    });
+
+    // Before self-healing: duplicate $220 makes balance $252.00
+    expect(store.get().getEnvelopeBalance('pb-subs', '2026-12')).toBeCloseTo(252, 2);
+
+    // Updating allocation removes the duplicate and fixes balance to $32.00
+    await store.get().setEnvelopeAllocation('pb-subs', 220, '2026-12');
+    expect(store.get().getEnvelopeBalance('pb-subs', '2026-12')).toBeCloseTo(32, 2);
+    expect(
+      store.get().transactions.filter(
+        (t) => t.description === 'Budgeted' || t.description === 'Piggybank Contribution'
+      )
+    ).toHaveLength(1);
+  });
 });

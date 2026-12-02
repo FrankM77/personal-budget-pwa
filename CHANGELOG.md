@@ -2,6 +2,11 @@
 
 All notable changes to Personal Budget PWA will be documented in this file.
 
+## [1.18.3] - 2026-12-02
+
+### 🐛 **BUG FIXES**
+- **Auto-Deduplicate Automatic Allocation Transactions**: Consolidated allocation transaction syncing in `budgetStoreAllocations` so saving any envelope/piggybank allocation automatically detects and removes duplicate hidden `'Budgeted'` / `'Piggybank Contribution'` transactions in the same month.
+
 ## [1.18.2] - 2026-12-02
 
 ### 🐛 **BUG FIXES**
