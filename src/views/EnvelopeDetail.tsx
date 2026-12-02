@@ -97,6 +97,16 @@ const EnvelopeDetail: React.FC = () => {
             };
             
             await updateEnvelope(updatedEnvelope);
+
+            // Sync current month's allocation & Piggybank Contribution transaction so
+            // Available to Budget on the main screen reflects the new contribution or pause state
+            if (updatedEnvelope.isPiggybank) {
+                const effectiveAllocation = updatedEnvelope.piggybankConfig?.paused
+                    ? 0
+                    : (updatedEnvelope.piggybankConfig?.monthlyContribution ?? 0);
+                await setEnvelopeAllocation(currentEnvelope.id!, effectiveAllocation, currentMonth);
+            }
+
             showToast('Piggybank updated successfully', 'success');
             setIsPiggybankModalOpen(false);
         } catch (error) {

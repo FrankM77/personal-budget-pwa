@@ -2,6 +2,11 @@
 
 All notable changes to Personal Budget PWA will be documented in this file.
 
+## [1.18.2] - 2026-12-02
+
+### 🐛 **BUG FIXES**
+- **Piggybank Contribution Budget Sync**: Fixed editing a piggybank's monthly contribution or pause toggle in `EnvelopeDetail` so it immediately updates `allocations[currentMonth]` and recalculates **Available to Budget** on the main screen.
+
 ## [1.18.1] - 2026-12-02
 
 ### 🐛 **BUG FIXES**

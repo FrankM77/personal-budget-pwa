@@ -12,7 +12,10 @@ const {
   mockGetTransactionsByEnvelope,
 } = vi.hoisted(() => ({
   mockUpdateBalance: vi.fn().mockResolvedValue(undefined),
-  mockCreateTransaction: vi.fn(),
+  mockCreateTransaction: vi.fn().mockImplementation(async (tx: Record<string, unknown>) => ({
+    ...tx,
+    id: 'tx-created',
+  })),
   mockUpdateTransaction: vi.fn().mockResolvedValue(undefined),
   mockDeleteTransaction: vi.fn().mockResolvedValue(undefined),
   mockCreateAllocation: vi.fn(),
@@ -498,5 +501,58 @@ describe('budgetStore transaction & allocation regression tests', () => {
     const updated = store.get().envelopes.find((e) => e.id === 'pb-subs');
     expect(updated?.piggybankConfig?.startMonth).toBe('2026-12');
     expect(store.get().getEnvelopeBalance('pb-subs', '2026-12')).toBe(95);
+    expect(store.get().allocations['2026-12'][0].budgetedAmount).toBe(120);
+  });
+
+  it('updates Available to Budget when a piggybank contribution changes', async () => {
+    const store = createTestStore({
+      currentMonth: '2026-12',
+      incomeSources: {
+        '2026-12': [
+          {
+            id: 'inc-1',
+            userId: 'user-1',
+            month: '2026-12',
+            name: 'Paycheck',
+            amount: 1000,
+            createdAt: '2026-12-01T00:00:00.000Z',
+            updatedAt: '2026-12-01T00:00:00.000Z',
+          },
+        ],
+      },
+      envelopes: [
+        {
+          id: 'pb-1',
+          name: 'Subscriptions',
+          currentBalance: 100,
+          lastUpdated: '2026-12-01T00:00:00.000Z',
+          isActive: true,
+          orderIndex: 0,
+          isPiggybank: true,
+          piggybankConfig: { monthlyContribution: 100, paused: false },
+        },
+      ],
+      allocations: {
+        '2026-12': [
+          {
+            id: 'pb-1',
+            userId: 'user-1',
+            envelopeId: 'pb-1',
+            month: '2026-12',
+            budgetedAmount: 1000,
+            createdAt: '2026-12-01T00:00:00.000Z',
+            updatedAt: '2026-12-01T00:00:00.000Z',
+          },
+        ],
+      },
+      transactions: [],
+    });
+
+    // Starts balanced ($1000 income - $1000 allocated = $0)
+    expect(await store.get().refreshAvailableToBudget()).toBe(0);
+
+    // Lowering piggybank contribution to $250 frees up $750 Available to Budget
+    await store.get().updatePiggybankContribution('pb-1', 250);
+    expect(await store.get().refreshAvailableToBudget()).toBe(750);
   });
 });

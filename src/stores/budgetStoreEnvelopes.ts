@@ -277,25 +277,9 @@ export const createEnvelopeSlice = ({ set, get }: SliceParams) => ({
                 isLoading: false
             }));
             
-            // Update the piggybank contribution (this creates the allocation transaction)
-            if (!piggybank.piggybankConfig?.paused) {
-                try {
-                    await get().setEnvelopeAllocation(envelopeId, newAmount);
-                    
-                    // Check if transaction was created
-                    setTimeout(() => {
-                        const allocationTx = get().transactions.find(tx => 
-                            tx.envelopeId === envelopeId && 
-                            (tx.description === 'Monthly Allocation' || tx.description === 'Piggybank Contribution')
-                        );
-                        if (!allocationTx) {
-                            logger.warn('⚠️ Piggybank contribution transaction not found after update');
-                        }
-                    }, 1000);
-                } catch (error) {
-                    logger.error('❌ Failed to update piggybank contribution:', error);
-                }
-            }
+            // Sync current month's allocation & contribution transaction (0 when paused)
+            const effectiveAllocation = updatedEnvelope.piggybankConfig?.paused ? 0 : newAmount;
+            await get().setEnvelopeAllocation(envelopeId, effectiveAllocation, get().currentMonth);
             
             logger.log('✅ Piggybank contribution updated successfully');
             
