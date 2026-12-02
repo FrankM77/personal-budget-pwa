@@ -4,10 +4,10 @@ import { useBudgetStore } from '../stores/budgetStore';
 import { useToastStore } from '../stores/toastStore';
 import { toDate } from '../utils/dateUtils';
 import type { Transaction, Envelope } from '../models/types';
-import { Trash, ArrowUpCircle, ArrowDownCircle, ArrowRightLeft } from 'lucide-react';
+import { Trash, ArrowUpCircle, ArrowDownCircle, ArrowRightLeft, PiggyBank } from 'lucide-react';
 import TransactionModal from '../components/modals/TransactionModal';
 import TransferModal from '../components/modals/TransferModal';
-import { PiggybankModal } from '../components/modals/PiggybankModal';
+import { PiggybankModal, type ConvertPiggybankPayload } from '../components/modals/PiggybankModal';
 import EnvelopeTransactionRow from '../components/EnvelopeTransactionRow';
 import { SwipeableRow } from '../components/ui/SwipeableRow';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -43,6 +43,7 @@ const EnvelopeDetail: React.FC = () => {
         incomeSources,
         setEnvelopeAllocation,
         updatePiggybankContribution,
+        convertEnvelopeToPiggybank,
         updateEnvelope,
         fetchTransactionsForEnvelope
     } = useBudgetStore();
@@ -101,6 +102,13 @@ const EnvelopeDetail: React.FC = () => {
             logger.error('Failed to update piggybank:', error);
             showToast('Failed to update piggybank', 'error');
         }
+    };
+
+    const handleConvertToPiggybank = async (config: ConvertPiggybankPayload) => {
+        if (!currentEnvelope?.id) return;
+        await convertEnvelopeToPiggybank(currentEnvelope.id, config);
+        showToast(`Converted "${config.name}" to a Piggybank`, 'success');
+        setIsPiggybankModalOpen(false);
     };
 
     // Determine Budgeted Amount
@@ -473,8 +481,17 @@ const EnvelopeDetail: React.FC = () => {
                 </div>
             </section>
 
-            {/* --- List Section 4: Delete Button --- */}
-            <div className="mt-8">
+            {/* --- List Section 4: Convert & Delete Actions --- */}
+            <div className="mt-8 space-y-3">
+                {!currentEnvelope.isPiggybank && (
+                    <button
+                        className="w-full py-3 px-4 rounded-lg bg-white dark:bg-zinc-900 text-blue-600 dark:text-blue-400 font-semibold hover:bg-gray-100 dark:hover:bg-zinc-800 transition duration-150 flex items-center justify-center border border-gray-100 dark:border-zinc-800"
+                        onClick={() => setIsPiggybankModalOpen(true)}
+                    >
+                        <PiggyBank className="w-5 h-5 mr-2" />
+                        Convert to Piggybank
+                    </button>
+                )}
                 <button 
                     className="w-full py-3 px-4 rounded-lg bg-white dark:bg-zinc-900 text-red-600 dark:text-red-400 font-semibold hover:bg-gray-100 dark:hover:bg-zinc-800 transition duration-150 flex items-center justify-center border border-gray-100 dark:border-zinc-800"
                     onClick={() => {
@@ -512,12 +529,17 @@ const EnvelopeDetail: React.FC = () => {
                 sourceEnvelope={currentEnvelope as any}
             />
 
-            {/* Piggybank Edit Modal */}
+            {/* Piggybank Edit / Convert Modal */}
             <PiggybankModal
                 isOpen={isPiggybankModalOpen}
                 onClose={() => setIsPiggybankModalOpen(false)}
                 onSave={handleSavePiggybank}
+                onConvert={handleConvertToPiggybank}
                 existingPiggybank={currentEnvelope}
+                mode={currentEnvelope.isPiggybank ? 'edit' : 'convert'}
+                initialMonthlyContribution={budgetedAmount}
+                currentMonthBalance={getEnvelopeBalance(currentEnvelope.id!, currentMonth)}
+                currentMonth={currentMonth}
             />
         </div>
     );

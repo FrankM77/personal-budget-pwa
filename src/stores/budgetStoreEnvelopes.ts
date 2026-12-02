@@ -304,4 +304,125 @@ export const createEnvelopeSlice = ({ set, get }: SliceParams) => ({
             throw error;
         }
     },
+
+    convertEnvelopeToPiggybank: async (
+        envelopeId: string,
+        config: {
+            name?: string;
+            monthlyContribution: number;
+            targetAmount?: number;
+            color?: string;
+            icon?: string;
+            paused?: boolean;
+            includeHistory: boolean;
+        }
+    ): Promise<void> => {
+        try {
+            set({ isLoading: true, error: null });
+
+            const currentUser = requireAuth();
+            const state = get();
+            const envelope = state.envelopes.find(env => env.id === envelopeId);
+            if (!envelope) {
+                throw new Error('Envelope not found');
+            }
+            if (envelope.isPiggybank) {
+                throw new Error('Envelope is already a piggybank');
+            }
+
+            const currentMonth = state.currentMonth;
+            const paused = config.paused ?? false;
+            const monthlyContribution = config.monthlyContribution;
+            const startMonth = config.includeHistory ? undefined : currentMonth;
+
+            // If including full history, ensure all transactions for this envelope are loaded first
+            if (config.includeHistory) {
+                await get().fetchTransactionsForEnvelope(envelopeId);
+            }
+
+            // Convert any existing regular "Budgeted" transaction in currentMonth in-place
+            // so setEnvelopeAllocation never creates a duplicate "Piggybank Contribution" transaction
+            const existingBudgetTx = get().transactions.find(tx =>
+                tx.envelopeId === envelopeId &&
+                tx.month === currentMonth &&
+                (tx.description === 'Budgeted' || tx.description === 'Monthly Budget Allocation')
+            );
+
+            if (existingBudgetTx) {
+                if (paused || monthlyContribution <= 0) {
+                    await get().deleteTransaction(existingBudgetTx.id);
+                } else {
+                    await get().updateTransaction({
+                        ...existingBudgetTx,
+                        description: 'Piggybank Contribution',
+                        amount: monthlyContribution,
+                        isAutomatic: true,
+                    });
+                }
+            }
+
+            // Compute next piggybank orderIndex so it appends cleanly to the Piggybanks section
+            const existingPiggybanks = get().envelopes.filter(e => e.isPiggybank && e.isActive !== false);
+            const maxPiggybankOrder = existingPiggybanks.reduce(
+                (max, pb) => Math.max(max, pb.orderIndex ?? 0),
+                -1
+            );
+
+            // Compute piggybank balance from applicable transactions
+            const applicableTxs = get().transactions.filter(t => {
+                if (t.envelopeId !== envelopeId) return false;
+                if (startMonth && t.month && t.month < startMonth) return false;
+                if (t.month && t.month > currentMonth) return false;
+                return true;
+            });
+            const computedBalance = applicableTxs.reduce(
+                (acc, t) => acc + (t.type === 'Income' ? (t.amount || 0) : -(t.amount || 0)),
+                0
+            );
+
+            const piggybankConfig: NonNullable<Envelope['piggybankConfig']> = {
+                monthlyContribution,
+                color: config.color || '#3B82F6',
+                icon: config.icon || 'piggy-bank',
+                paused,
+            };
+            if (config.targetAmount && config.targetAmount > 0) {
+                piggybankConfig.targetAmount = config.targetAmount;
+            }
+            if (startMonth) {
+                piggybankConfig.startMonth = startMonth;
+            }
+
+            const updatedEnvelope: Envelope = {
+                ...envelope,
+                name: config.name?.trim() || envelope.name,
+                isPiggybank: true,
+                piggybankConfig,
+                currentBalance: computedBalance,
+                orderIndex: maxPiggybankOrder + 1,
+                lastUpdated: new Date().toISOString(),
+            };
+
+            await budgetService.updateEnvelope(currentUser.id, updatedEnvelope);
+
+            set(s => ({
+                envelopes: s.envelopes.map(env =>
+                    env.id === envelopeId ? updatedEnvelope : env
+                ),
+                isLoading: false,
+            }));
+
+            // Sync current month's allocation (updates Available to Budget & creates Piggybank Contribution if none existed)
+            await get().setEnvelopeAllocation(envelopeId, paused ? 0 : monthlyContribution, currentMonth);
+
+            logger.log('✅ Converted envelope to piggybank:', envelopeId);
+        } catch (error) {
+            logger.error('❌ convertEnvelopeToPiggybank failed:', error);
+            set({
+                isLoading: false,
+                error: error instanceof Error ? error.message : 'Failed to convert envelope to piggybank',
+            });
+            throw error;
+        }
+    },
 });

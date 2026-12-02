@@ -2,6 +2,13 @@
 
 All notable changes to Personal Budget PWA will be documented in this file.
 
+## [1.18.0] - 2026-12-02
+
+### 🐷 **NEW FEATURE: CONVERT ENVELOPE TO PIGGYBANK**
+- **In-Place Envelope Conversion**: Added a **"Convert to Piggybank"** action inside `EnvelopeDetail` for any regular envelope.
+- **Starting Balance Choice**: Users can start fresh from the current month's balance (via `piggybankConfig.startMonth`) or roll up all historical transactions into the piggybank balance.
+- **Zero Double-Counting**: Converts any existing `'Budgeted'` transaction in the current month to `'Piggybank Contribution'` in place and keeps Available to Budget accurate.
+
 ## [1.17.21] - 2026-12-02
 
 ### 🐛 **BUG FIXES**

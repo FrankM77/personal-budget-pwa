@@ -8,6 +8,8 @@ const {
   mockCreateAllocation,
   mockUpdateAllocation,
   mockDeleteAllocation,
+  mockUpdateEnvelope,
+  mockGetTransactionsByEnvelope,
 } = vi.hoisted(() => ({
   mockUpdateBalance: vi.fn().mockResolvedValue(undefined),
   mockCreateTransaction: vi.fn(),
@@ -16,6 +18,8 @@ const {
   mockCreateAllocation: vi.fn(),
   mockUpdateAllocation: vi.fn().mockResolvedValue(undefined),
   mockDeleteAllocation: vi.fn().mockResolvedValue(undefined),
+  mockUpdateEnvelope: vi.fn().mockResolvedValue(undefined),
+  mockGetTransactionsByEnvelope: vi.fn().mockResolvedValue([]),
 }));
 
 vi.mock('../../services/budgetService', () => ({
@@ -27,6 +31,8 @@ vi.mock('../../services/budgetService', () => ({
       createEnvelopeAllocation: mockCreateAllocation,
       updateEnvelopeAllocation: mockUpdateAllocation,
       deleteEnvelopeAllocation: mockDeleteAllocation,
+      updateEnvelope: mockUpdateEnvelope,
+      getTransactionsByEnvelope: mockGetTransactionsByEnvelope,
     }),
   },
 }));
@@ -48,6 +54,7 @@ vi.mock('../authStore', () => ({
 
 import { createTransactionSlice } from '../budgetStoreTransactions';
 import { createAllocationSlice } from '../budgetStoreAllocations';
+import { createEnvelopeSlice } from '../budgetStoreEnvelopes';
 import type { BudgetState } from '../budgetStoreTypes';
 
 function createTestStore(initial: Partial<BudgetState>) {
@@ -83,6 +90,7 @@ function createTestStore(initial: Partial<BudgetState>) {
     ...state,
     ...createTransactionSlice({ set, get }),
     ...createAllocationSlice({ set, get }),
+    ...createEnvelopeSlice({ set, get }),
   };
 
   return { get, set };
@@ -251,5 +259,165 @@ describe('budgetStore transaction & allocation regression tests', () => {
     expect(mockUpdateAllocation).toHaveBeenCalledTimes(1);
     expect(mockUpdateTransaction).toHaveBeenCalledTimes(1);
     expect(store.get().transactions[0].amount).toBe(450);
+  });
+
+  it('converts a regular envelope to a piggybank starting from currentMonth without double-counting Budgeted tx', async () => {
+    const store = createTestStore({
+      currentMonth: '2026-03',
+      envelopes: [
+        {
+          id: 'env-car',
+          name: 'Car Maintenance',
+          currentBalance: 0,
+          lastUpdated: '2026-03-01T00:00:00.000Z',
+          isActive: true,
+          orderIndex: 2,
+          isPiggybank: false,
+        },
+      ],
+      allocations: {
+        '2026-03': [
+          {
+            id: 'env-car',
+            userId: 'user-1',
+            envelopeId: 'env-car',
+            month: '2026-03',
+            budgetedAmount: 100,
+            createdAt: '2026-03-01T00:00:00.000Z',
+            updatedAt: '2026-03-01T00:00:00.000Z',
+          },
+        ],
+      },
+      transactions: [
+        // Prior month surplus that should NOT be included when includeHistory=false
+        {
+          id: 'tx-feb',
+          userId: 'user-1',
+          envelopeId: 'env-car',
+          amount: 200,
+          date: '2026-02-01T12:00:00.000Z',
+          month: '2026-02',
+          description: 'Budgeted',
+          type: 'Income',
+          reconciled: false,
+          isAutomatic: true,
+        },
+        // Current month budgeted tx
+        {
+          id: 'tx-mar-budget',
+          userId: 'user-1',
+          envelopeId: 'env-car',
+          amount: 100,
+          date: '2026-03-01T12:00:00.000Z',
+          month: '2026-03',
+          description: 'Budgeted',
+          type: 'Income',
+          reconciled: false,
+          isAutomatic: true,
+        },
+        // Current month expense
+        {
+          id: 'tx-mar-spend',
+          userId: 'user-1',
+          envelopeId: 'env-car',
+          amount: 40,
+          date: '2026-03-10T12:00:00.000Z',
+          month: '2026-03',
+          description: 'Oil change',
+          type: 'Expense',
+          reconciled: false,
+        },
+      ],
+    });
+
+    await store.get().convertEnvelopeToPiggybank('env-car', {
+      monthlyContribution: 150,
+      targetAmount: 1000,
+      color: '#10B981',
+      includeHistory: false,
+    });
+
+    const converted = store.get().envelopes.find((e) => e.id === 'env-car');
+    expect(converted?.isPiggybank).toBe(true);
+    expect(converted?.piggybankConfig?.startMonth).toBe('2026-03');
+    expect(converted?.piggybankConfig?.monthlyContribution).toBe(150);
+    expect(converted?.piggybankConfig?.targetAmount).toBe(1000);
+
+    // Budgeted tx was renamed in-place to Piggybank Contribution (no duplicate created)
+    const marTxs = store.get().transactions.filter((t) => t.month === '2026-03');
+    expect(marTxs).toHaveLength(2);
+    expect(marTxs.find((t) => t.id === 'tx-mar-budget')?.description).toBe('Piggybank Contribution');
+    expect(marTxs.find((t) => t.id === 'tx-mar-budget')?.amount).toBe(150);
+
+    // Balance excludes Feb ($200) and equals Mar contribution ($150) - Mar spend ($40) = $110
+    expect(store.get().getEnvelopeBalance('env-car', '2026-03')).toBe(110);
+  });
+
+  it('converts a regular envelope to a piggybank including full history when includeHistory=true', async () => {
+    const febTx = {
+      id: 'tx-feb',
+      userId: 'user-1',
+      envelopeId: 'env-vac',
+      amount: 200,
+      date: '2026-02-01T12:00:00.000Z',
+      month: '2026-02',
+      description: 'Budgeted',
+      type: 'Income' as const,
+      reconciled: false,
+      isAutomatic: true,
+    };
+    const marTx = {
+      id: 'tx-mar',
+      userId: 'user-1',
+      envelopeId: 'env-vac',
+      amount: 100,
+      date: '2026-03-01T12:00:00.000Z',
+      month: '2026-03',
+      description: 'Budgeted',
+      type: 'Income' as const,
+      reconciled: false,
+      isAutomatic: true,
+    };
+    mockGetTransactionsByEnvelope.mockResolvedValueOnce([febTx, marTx]);
+
+    const store = createTestStore({
+      currentMonth: '2026-03',
+      envelopes: [
+        {
+          id: 'env-vac',
+          name: 'Vacation',
+          currentBalance: 0,
+          lastUpdated: '2026-03-01T00:00:00.000Z',
+          isActive: true,
+          orderIndex: 1,
+          isPiggybank: false,
+        },
+      ],
+      allocations: {
+        '2026-03': [
+          {
+            id: 'env-vac',
+            userId: 'user-1',
+            envelopeId: 'env-vac',
+            month: '2026-03',
+            budgetedAmount: 100,
+            createdAt: '2026-03-01T00:00:00.000Z',
+            updatedAt: '2026-03-01T00:00:00.000Z',
+          },
+        ],
+      },
+      transactions: [marTx],
+    });
+
+    await store.get().convertEnvelopeToPiggybank('env-vac', {
+      monthlyContribution: 100,
+      includeHistory: true,
+    });
+
+    const converted = store.get().envelopes.find((e) => e.id === 'env-vac');
+    expect(converted?.isPiggybank).toBe(true);
+    expect(converted?.piggybankConfig?.startMonth).toBeUndefined();
+    // Includes Feb ($200) + Mar ($100) = $300
+    expect(store.get().getEnvelopeBalance('env-vac', '2026-03')).toBe(300);
   });
 });

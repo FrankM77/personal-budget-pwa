@@ -5,19 +5,43 @@ import { useToastStore } from '../../stores/toastStore';
 import type { Envelope } from '../../models/types';
 import logger from '../../utils/logger';
 
+export interface ConvertPiggybankPayload {
+  name: string;
+  monthlyContribution: number;
+  targetAmount?: number;
+  color: string;
+  icon: string;
+  paused: boolean;
+  includeHistory: boolean;
+}
+
 interface PiggybankModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSave: (piggybankData: Partial<Envelope>) => Promise<void>;
+  onConvert?: (config: ConvertPiggybankPayload) => Promise<void>;
   existingPiggybank?: Envelope;
+  mode?: 'create' | 'edit' | 'convert';
+  initialMonthlyContribution?: number;
+  currentMonthBalance?: number;
+  currentMonth?: string;
 }
 
 export const PiggybankModal: React.FC<PiggybankModalProps> = ({
   isOpen,
   onClose,
   onSave,
-  existingPiggybank
+  onConvert,
+  existingPiggybank,
+  mode,
+  initialMonthlyContribution,
+  currentMonthBalance,
+  currentMonth,
 }) => {
+  const effectiveMode: 'create' | 'edit' | 'convert' =
+    mode ?? (existingPiggybank ? 'edit' : 'create');
+  const isConvertMode = effectiveMode === 'convert';
+
   const { showToast } = useToastStore();
   const [name, setName] = useState('');
   const [targetAmount, setTargetAmount] = useState('');
@@ -25,16 +49,27 @@ export const PiggybankModal: React.FC<PiggybankModalProps> = ({
   const [color, setColor] = useState('#3B82F6');
   const [icon, setIcon] = useState('piggy-bank');
   const [paused, setPaused] = useState(false);
+  const [includeHistory, setIncludeHistory] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
-    if (existingPiggybank) {
+    if (isConvertMode && existingPiggybank) {
+      setName(existingPiggybank.name);
+      setTargetAmount('');
+      const initialContrib = initialMonthlyContribution ?? 0;
+      setMonthlyContribution(initialContrib > 0 ? initialContrib.toFixed(2) : '0.00');
+      setColor('#3B82F6');
+      setIcon('piggy-bank');
+      setPaused(false);
+      setIncludeHistory(false);
+    } else if (existingPiggybank) {
       setName(existingPiggybank.name);
       setTargetAmount(existingPiggybank.piggybankConfig?.targetAmount?.toString() || '');
       setMonthlyContribution(existingPiggybank.piggybankConfig?.monthlyContribution.toString() || '0');
       setColor(existingPiggybank.piggybankConfig?.color || '#3B82F6');
       setIcon(existingPiggybank.piggybankConfig?.icon || 'piggy-bank');
       setPaused(existingPiggybank.piggybankConfig?.paused || false);
+      setIncludeHistory(false);
     } else {
       setName('');
       setTargetAmount('');
@@ -42,23 +77,45 @@ export const PiggybankModal: React.FC<PiggybankModalProps> = ({
       setColor('#3B82F6');
       setIcon('piggy-bank');
       setPaused(false);
+      setIncludeHistory(false);
     }
-  }, [existingPiggybank, isOpen]);
+  }, [existingPiggybank, isOpen, isConvertMode, initialMonthlyContribution]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !monthlyContribution) return;
+    if (!name.trim() || (!isConvertMode && !monthlyContribution)) return;
+
+    const parsedContribution = parseFloat(monthlyContribution || '0');
+    if (isNaN(parsedContribution) || parsedContribution < 0) return;
 
     setIsSaving(true);
     try {
+      if (isConvertMode && onConvert) {
+        const parsedTarget = targetAmount ? parseFloat(targetAmount) : undefined;
+        await onConvert({
+          name: name.trim(),
+          monthlyContribution: parsedContribution,
+          targetAmount: parsedTarget && parsedTarget > 0 ? parsedTarget : undefined,
+          color,
+          icon,
+          paused,
+          includeHistory,
+        });
+        onClose();
+        return;
+      }
+
       const piggybankData: Partial<Envelope> = {
         name: name.trim(),
         isPiggybank: true,
         piggybankConfig: {
-          monthlyContribution: parseFloat(monthlyContribution),
+          monthlyContribution: parsedContribution,
           color,
           icon,
-          paused
+          paused,
+          ...(existingPiggybank?.piggybankConfig?.startMonth
+            ? { startMonth: existingPiggybank.piggybankConfig.startMonth }
+            : {}),
         }
       };
 
@@ -80,7 +137,10 @@ export const PiggybankModal: React.FC<PiggybankModalProps> = ({
       onClose();
     } catch (error) {
       logger.error('Error saving piggybank:', error);
-      showToast('Failed to save piggybank', 'error');
+      showToast(
+        isConvertMode ? 'Failed to convert envelope to piggybank' : 'Failed to save piggybank',
+        'error'
+      );
     } finally {
       setIsSaving(false);
     }
@@ -120,7 +180,7 @@ export const PiggybankModal: React.FC<PiggybankModalProps> = ({
                   <PiggyBank size={20} className="text-blue-600 dark:text-blue-400" />
                 </div>
                 <h2 className="text-xl font-bold text-gray-900 dark:text-white">
-                  {existingPiggybank ? 'Edit Piggybank' : 'New Piggybank'}
+                  {isConvertMode ? 'Convert to Piggybank' : existingPiggybank ? 'Edit Piggybank' : 'New Piggybank'}
                 </h2>
               </div>
               <button
@@ -233,6 +293,64 @@ export const PiggybankModal: React.FC<PiggybankModalProps> = ({
                 </label>
               </div>
 
+              {/* Starting Balance Option (Convert Mode Only) */}
+              {isConvertMode && (
+                <div className="space-y-2">
+                  <label className="block text-sm font-medium text-gray-700 dark:text-zinc-300">
+                    Starting Balance
+                  </label>
+                  <div className="space-y-2">
+                    <label className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-colors ${
+                      !includeHistory
+                        ? 'border-blue-500 bg-blue-50/50 dark:bg-blue-950/30'
+                        : 'border-gray-200 dark:border-zinc-700 hover:bg-gray-50 dark:hover:bg-zinc-800/50'
+                    }`}>
+                      <input
+                        type="radio"
+                        name="balance-mode"
+                        checked={!includeHistory}
+                        onChange={() => setIncludeHistory(false)}
+                        className="mt-1 text-blue-600 focus:ring-blue-500"
+                      />
+                      <div>
+                        <div className="text-sm font-medium text-gray-900 dark:text-white">
+                          Start from {currentMonth || 'this month'}{' '}
+                          {currentMonthBalance !== undefined && (
+                            <span className="text-blue-600 dark:text-blue-400">
+                              ({new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(currentMonthBalance)})
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-gray-500 dark:text-zinc-400">
+                          Recommended — rolls over from this month forward without counting older months
+                        </p>
+                      </div>
+                    </label>
+                    <label className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-colors ${
+                      includeHistory
+                        ? 'border-blue-500 bg-blue-50/50 dark:bg-blue-950/30'
+                        : 'border-gray-200 dark:border-zinc-700 hover:bg-gray-50 dark:hover:bg-zinc-800/50'
+                    }`}>
+                      <input
+                        type="radio"
+                        name="balance-mode"
+                        checked={includeHistory}
+                        onChange={() => setIncludeHistory(true)}
+                        className="mt-1 text-blue-600 focus:ring-blue-500"
+                      />
+                      <div>
+                        <div className="text-sm font-medium text-gray-900 dark:text-white">
+                          Include all past months&apos; history
+                        </div>
+                        <p className="text-xs text-gray-500 dark:text-zinc-400">
+                          Sums every historical transaction for this envelope into the piggybank balance
+                        </p>
+                      </div>
+                    </label>
+                  </div>
+                </div>
+              )}
+
               {/* Color Selection */}
               <div className="space-y-2">
                 <label className="block text-sm font-medium text-gray-700 dark:text-zinc-300">
@@ -268,14 +386,16 @@ export const PiggybankModal: React.FC<PiggybankModalProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={!name.trim() || !monthlyContribution || isSaving}
+                  disabled={!name.trim() || (!isConvertMode && !monthlyContribution) || isSaving}
                   className={`flex-1 py-3 px-4 rounded-xl font-semibold shadow-sm text-white transition-colors ${
-                    name.trim() && monthlyContribution && !isSaving
+                    name.trim() && (isConvertMode || monthlyContribution) && !isSaving
                       ? 'bg-blue-600 hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600'
                       : 'bg-gray-300 dark:bg-zinc-600 cursor-not-allowed'
                   }`}
                 >
-                  {isSaving ? 'Saving...' : existingPiggybank ? 'Update' : 'Create'}
+                  {isSaving
+                    ? isConvertMode ? 'Converting...' : 'Saving...'
+                    : isConvertMode ? 'Convert' : existingPiggybank ? 'Update' : 'Create'}
                 </button>
               </div>
             </form>

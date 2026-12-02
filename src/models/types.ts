@@ -48,6 +48,7 @@ export interface Envelope {
     color?: string;
     icon?: string;
     paused?: boolean;
+    startMonth?: string; // Optional "YYYY-MM" boundary for converted envelopes
   };
   categoryId?: string;
 }

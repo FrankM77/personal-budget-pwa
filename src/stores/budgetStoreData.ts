@@ -155,9 +155,15 @@ export const createDataSlice = ({ set, get }: SliceParams) => ({
 
                 const piggybankEnvelopeIds = new Set(piggybankEnvelopes.map(pb => pb.id));
 
-                // Find earliest piggybank creation month (fall back to current month - 24 months)
+                // Find earliest piggybank start/creation month
                 let earliestMonth = state.currentMonth;
                 for (const pb of piggybankEnvelopes) {
+                    if (pb.piggybankConfig?.startMonth) {
+                        if (pb.piggybankConfig.startMonth < earliestMonth) {
+                            earliestMonth = pb.piggybankConfig.startMonth;
+                        }
+                        continue;
+                    }
                     if (pb.createdAt) {
                         // Handle both ISO strings and Firestore Timestamp objects
                         let createdMonth: string | null = null;

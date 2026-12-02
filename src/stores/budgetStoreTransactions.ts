@@ -321,10 +321,13 @@ export const createTransactionSlice = ({ set, get }: SliceParams) => {
         // When a month is provided, filter to transactions up to that month.
         // When no month is provided, use all loaded transactions.
         if (envelope.isPiggybank) {
+            const startMonth = envelope.piggybankConfig?.startMonth;
             const allPiggybankTxs = state.transactions.filter(t => t.envelopeId === envelopeId);
-            const txs = month
-                ? allPiggybankTxs.filter(t => !t.month || t.month <= month)
-                : allPiggybankTxs;
+            const txs = allPiggybankTxs.filter(t => {
+                if (startMonth && t.month && t.month < startMonth) return false;
+                if (month && t.month && t.month > month) return false;
+                return true;
+            });
 
             const totalIncome = txs.filter(t => t.type === 'Income').reduce((acc, curr) => acc + (curr.amount || 0), 0);
             const totalSpent = txs.filter(t => t.type === 'Expense').reduce((acc, curr) => acc + (curr.amount || 0), 0);

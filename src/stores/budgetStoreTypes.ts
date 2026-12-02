@@ -59,6 +59,18 @@ export interface BudgetState {
   initializeAppSettings: () => Promise<void>;
   updateOnlineStatus: () => Promise<void>;
   updatePiggybankContribution: (envelopeId: string, newAmount: number) => Promise<void>;
+  convertEnvelopeToPiggybank: (
+    envelopeId: string,
+    config: {
+      name?: string;
+      monthlyContribution: number;
+      targetAmount?: number;
+      color?: string;
+      icon?: string;
+      paused?: boolean;
+      includeHistory: boolean;
+    }
+  ) => Promise<void>;
   fetchMonthData: (month: string) => Promise<void>;
   fetchTransactionsForMonth: (month: string) => Promise<void>;
   fetchTransactionsForEnvelope: (envelopeId: string) => Promise<void>;
