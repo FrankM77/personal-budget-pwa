@@ -50,6 +50,7 @@ export const PiggybankModal: React.FC<PiggybankModalProps> = ({
   const [icon, setIcon] = useState('piggy-bank');
   const [paused, setPaused] = useState(false);
   const [includeHistory, setIncludeHistory] = useState(false);
+  const [startMonth, setStartMonth] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
@@ -62,6 +63,7 @@ export const PiggybankModal: React.FC<PiggybankModalProps> = ({
       setIcon('piggy-bank');
       setPaused(false);
       setIncludeHistory(false);
+      setStartMonth('');
     } else if (existingPiggybank) {
       setName(existingPiggybank.name);
       setTargetAmount(existingPiggybank.piggybankConfig?.targetAmount?.toString() || '');
@@ -70,6 +72,7 @@ export const PiggybankModal: React.FC<PiggybankModalProps> = ({
       setIcon(existingPiggybank.piggybankConfig?.icon || 'piggy-bank');
       setPaused(existingPiggybank.piggybankConfig?.paused || false);
       setIncludeHistory(false);
+      setStartMonth(existingPiggybank.piggybankConfig?.startMonth || '');
     } else {
       setName('');
       setTargetAmount('');
@@ -78,6 +81,7 @@ export const PiggybankModal: React.FC<PiggybankModalProps> = ({
       setIcon('piggy-bank');
       setPaused(false);
       setIncludeHistory(false);
+      setStartMonth('');
     }
   }, [existingPiggybank, isOpen, isConvertMode, initialMonthlyContribution]);
 
@@ -113,9 +117,7 @@ export const PiggybankModal: React.FC<PiggybankModalProps> = ({
           color,
           icon,
           paused,
-          ...(existingPiggybank?.piggybankConfig?.startMonth
-            ? { startMonth: existingPiggybank.piggybankConfig.startMonth }
-            : {}),
+          startMonth: startMonth.trim(),
         }
       };
 
@@ -348,6 +350,49 @@ export const PiggybankModal: React.FC<PiggybankModalProps> = ({
                       </div>
                     </label>
                   </div>
+                </div>
+              )}
+
+              {/* Balance Start Month (Edit Mode Only) */}
+              {effectiveMode === 'edit' && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label htmlFor="balance-start-month" className="block text-sm font-medium text-gray-700 dark:text-zinc-300">
+                      Balance Start Month
+                    </label>
+                    <div className="flex items-center gap-2">
+                      {currentMonth && startMonth !== currentMonth && (
+                        <button
+                          type="button"
+                          onClick={() => setStartMonth(currentMonth)}
+                          className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                        >
+                          Use {currentMonth}
+                        </button>
+                      )}
+                      {startMonth && (
+                        <button
+                          type="button"
+                          onClick={() => setStartMonth('')}
+                          className="text-xs font-medium text-gray-500 dark:text-zinc-400 hover:underline"
+                        >
+                          All History
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <input
+                    type="month"
+                    id="balance-start-month"
+                    value={startMonth}
+                    onChange={(e) => setStartMonth(e.target.value)}
+                    className="w-full px-4 py-3 rounded-xl border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all [color-scheme:dark]"
+                  />
+                  <p className="text-xs text-gray-500 dark:text-zinc-500">
+                    {startMonth
+                      ? `Only transactions from ${startMonth} onward count toward this piggybank's balance.`
+                      : 'Blank = include all historical transactions.'}
+                  </p>
                 </div>
               )}
 

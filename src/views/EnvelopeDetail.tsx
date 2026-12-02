@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useBudgetStore } from '../stores/budgetStore';
 import { useToastStore } from '../stores/toastStore';
-import { toDate } from '../utils/dateUtils';
+import { toDate, toMonthKey } from '../utils/dateUtils';
 import type { Transaction, Envelope } from '../models/types';
 import { Trash, ArrowUpCircle, ArrowDownCircle, ArrowRightLeft, PiggyBank } from 'lucide-react';
 import TransactionModal from '../components/modals/TransactionModal';
@@ -73,12 +73,13 @@ const EnvelopeDetail: React.FC = () => {
 
     const currentEnvelope = envelopes.find(e => e.id === id);
 
-    // Fetch transactions for Piggybank if needed
+    // Fetch historical transactions for Piggybank only if it spans earlier months
     useEffect(() => {
-        if (currentEnvelope?.isPiggybank && currentEnvelope.id) {
+        const startMonth = currentEnvelope?.piggybankConfig?.startMonth;
+        if (currentEnvelope?.isPiggybank && currentEnvelope.id && startMonth !== currentMonth) {
             fetchTransactionsForEnvelope(currentEnvelope.id);
         }
-    }, [currentEnvelope?.isPiggybank, currentEnvelope?.id, fetchTransactionsForEnvelope]);
+    }, [currentEnvelope?.isPiggybank, currentEnvelope?.id, currentEnvelope?.piggybankConfig?.startMonth, currentMonth, fetchTransactionsForEnvelope]);
 
     const handleSavePiggybank = async (piggybankData: Partial<Envelope>) => {
         if (!currentEnvelope) return;
@@ -225,8 +226,13 @@ const EnvelopeDetail: React.FC = () => {
                 return false;
             }
 
-            // If it's a piggybank, filter by creation date
+            // If it's a piggybank, respect startMonth when set; otherwise fall back to createdAt
             if (currentEnvelope.isPiggybank) {
+                const startMonth = currentEnvelope.piggybankConfig?.startMonth || undefined;
+                if (startMonth) {
+                    const txMonth = t.month || toMonthKey(t.date);
+                    return txMonth >= startMonth && txMonth <= currentMonth;
+                }
                 if (!currentEnvelope.createdAt) return true; // Legacy piggybanks with no creation date
                 
                 // Use the safe toDate parser to avoid "Invalid Time Value"

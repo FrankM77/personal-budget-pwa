@@ -2,6 +2,12 @@
 
 All notable changes to Personal Budget PWA will be documented in this file.
 
+## [1.18.1] - 2026-12-02
+
+### 🐛 **BUG FIXES**
+- **Piggybank `startMonth` Enforcement**: Fixed converted piggybanks including legacy transactions without a stored `month` field, filtered `EnvelopeDetail` transaction history by `startMonth`, and preserved `startMonth` when editing monthly contributions.
+- **Edit Balance Start Month**: Added a **Balance Start Month** control (with quick **"Use {currentMonth}"** and **"All History"** toggles) to the Edit Piggybank modal.
+
 ## [1.18.0] - 2026-12-02
 
 ### 🐷 **NEW FEATURE: CONVERT ENVELOPE TO PIGGYBANK**

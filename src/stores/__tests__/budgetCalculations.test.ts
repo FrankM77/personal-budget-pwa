@@ -420,4 +420,83 @@ describe('budgetStore transaction & allocation regression tests', () => {
     // Includes Feb ($200) + Mar ($100) = $300
     expect(store.get().getEnvelopeBalance('env-vac', '2026-03')).toBe(300);
   });
+
+  it('excludes legacy transactions without a month field when startMonth is set, and preserves startMonth on contribution update', async () => {
+    const store = createTestStore({
+      currentMonth: '2026-12',
+      envelopes: [
+        {
+          id: 'pb-subs',
+          name: 'Subscriptions',
+          currentBalance: 50,
+          lastUpdated: '2026-12-01T00:00:00.000Z',
+          isActive: true,
+          orderIndex: 0,
+          isPiggybank: true,
+          piggybankConfig: {
+            monthlyContribution: 100,
+            startMonth: '2026-12',
+          },
+        },
+      ],
+      allocations: {
+        '2026-12': [
+          {
+            id: 'pb-subs',
+            userId: 'user-1',
+            envelopeId: 'pb-subs',
+            month: '2026-12',
+            budgetedAmount: 100,
+            createdAt: '2026-12-01T00:00:00.000Z',
+            updatedAt: '2026-12-01T00:00:00.000Z',
+          },
+        ],
+      },
+      transactions: [
+        // Legacy transaction from prior month with NO `month` field (only `date`)
+        {
+          id: 'tx-legacy-nov',
+          userId: 'user-1',
+          envelopeId: 'pb-subs',
+          amount: 500,
+          date: '2026-11-15T12:00:00.000Z',
+          description: 'Old surplus',
+          type: 'Income',
+          reconciled: false,
+        },
+        {
+          id: 'tx-dec-contrib',
+          userId: 'user-1',
+          envelopeId: 'pb-subs',
+          amount: 100,
+          date: '2026-12-01T12:00:00.000Z',
+          month: '2026-12',
+          description: 'Piggybank Contribution',
+          type: 'Income',
+          reconciled: false,
+          isAutomatic: true,
+        },
+        {
+          id: 'tx-dec-spend',
+          userId: 'user-1',
+          envelopeId: 'pb-subs',
+          amount: 25,
+          date: '2026-12-02T12:00:00.000Z',
+          month: '2026-12',
+          description: 'Netflix',
+          type: 'Expense',
+          reconciled: false,
+        },
+      ],
+    });
+
+    // Legacy Nov transaction ($500) MUST be excluded -> $100 - $25 = $75
+    expect(store.get().getEnvelopeBalance('pb-subs', '2026-12')).toBe(75);
+
+    // Updating monthly contribution must preserve startMonth='2026-12'
+    await store.get().updatePiggybankContribution('pb-subs', 120);
+    const updated = store.get().envelopes.find((e) => e.id === 'pb-subs');
+    expect(updated?.piggybankConfig?.startMonth).toBe('2026-12');
+    expect(store.get().getEnvelopeBalance('pb-subs', '2026-12')).toBe(95);
+  });
 });

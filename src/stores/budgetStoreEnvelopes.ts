@@ -1,5 +1,6 @@
 import { BudgetService } from '../services/budgetService';
 import { requireAuth } from '../utils/requireAuth';
+import { toMonthKey } from '../utils/dateUtils';
 import logger from '../utils/logger';
 import type { Envelope } from '../models/types';
 import type { SliceParams } from './budgetStoreTypes';
@@ -258,6 +259,9 @@ export const createEnvelopeSlice = ({ set, get }: SliceParams) => ({
                     color: piggybank.piggybankConfig?.color,
                     icon: piggybank.piggybankConfig?.icon,
                     paused: piggybank.piggybankConfig?.paused ?? false, // Ensure boolean, not undefined
+                    ...(piggybank.piggybankConfig?.startMonth
+                        ? { startMonth: piggybank.piggybankConfig.startMonth }
+                        : {}),
                 },
             };
             
@@ -371,8 +375,9 @@ export const createEnvelopeSlice = ({ set, get }: SliceParams) => ({
             // Compute piggybank balance from applicable transactions
             const applicableTxs = get().transactions.filter(t => {
                 if (t.envelopeId !== envelopeId) return false;
-                if (startMonth && t.month && t.month < startMonth) return false;
-                if (t.month && t.month > currentMonth) return false;
+                const txMonth = t.month || toMonthKey(t.date);
+                if (startMonth && txMonth < startMonth) return false;
+                if (txMonth > currentMonth) return false;
                 return true;
             });
             const computedBalance = applicableTxs.reduce(

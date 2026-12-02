@@ -2,6 +2,7 @@ import { BudgetService } from '../services/budgetService';
 import { EnvelopeService } from '../services/EnvelopeService';
 import { useAuthStore } from './authStore';
 import { requireAuth } from '../utils/requireAuth';
+import { toMonthKey } from '../utils/dateUtils';
 import logger from '../utils/logger';
 import type { Transaction } from '../models/types';
 import type { SliceParams } from './budgetStoreTypes';
@@ -321,11 +322,12 @@ export const createTransactionSlice = ({ set, get }: SliceParams) => {
         // When a month is provided, filter to transactions up to that month.
         // When no month is provided, use all loaded transactions.
         if (envelope.isPiggybank) {
-            const startMonth = envelope.piggybankConfig?.startMonth;
+            const startMonth = envelope.piggybankConfig?.startMonth || undefined;
             const allPiggybankTxs = state.transactions.filter(t => t.envelopeId === envelopeId);
             const txs = allPiggybankTxs.filter(t => {
-                if (startMonth && t.month && t.month < startMonth) return false;
-                if (month && t.month && t.month > month) return false;
+                const txMonth = t.month || toMonthKey(t.date);
+                if (startMonth && txMonth < startMonth) return false;
+                if (month && txMonth > month) return false;
                 return true;
             });
 
