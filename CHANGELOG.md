@@ -2,6 +2,17 @@
 
 All notable changes to Personal Budget PWA will be documented in this file.
 
+## [1.17.21] - 2026-12-02
+
+### 🐛 **BUG FIXES**
+- **Dec 1 "Budget Mismatch" Fix**: Fixed UTC-midnight date parsing in `TransactionModal` and `dateUtils` so selecting the 1st of any month no longer shifts backward to the previous month in negative UTC timezones.
+- **Transaction Modal Hang & Duplicate Saves**: Made `createTransaction` optimistic so offline/flaky connections close the modal immediately, and added synchronous submit guards + Save button disabling in `TransactionModal` and `AddTransactionView` to prevent duplicate transactions on repeated taps.
+- **Sync, Piggybank & Allocation Fixes**: Fixed cross-device envelope sync, stuck monthly budget listener on month revisits, piggybank deletion resurrection, cross-envelope piggybank balance updates, duplicate allocation transaction writes, ignored `month` parameters, and full logout state cleanup.
+
+### 🔒 **SECURITY & INFRASTRUCTURE**
+- **Cloud Functions & Rules**: Removed unauthenticated `investigateUsers` / `safeCleanupUsers` endpoints, made rate limiting transactional, hardened `siriStoreQuery` / `parseTransaction`, and tightened `firestore.rules` for `siriQueries` and `rateLimits`.
+- **Bundle & Quality**: Split vendor chunks (`manualChunks`) reducing the main bundle from 1,334 kB to 702 kB, fixed PWA base/icon paths, removed dead code & unused dependencies, achieved 0 ESLint errors, and added Vitest unit tests + GitHub Actions CI.
+
 ## [1.17.20] - 2026-04-03
 
 ### 🎙️ **SIRI STABILIZATION & CLEANUP**
