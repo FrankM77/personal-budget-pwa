@@ -30,6 +30,9 @@
 ---
 
 ## 📋 Next Session Planning
+*   **Siri Query Parsing Improvements (`parseTransaction` + `SiriService`):**
+    *   **Stop echoing raw phrase into Notes:** Update the Gemini prompt in `functions/src/index.ts` so `description` (`Note`) returns `null`/blank unless the user states a specific item or reason (instead of copying `"I spent 24.52 at Sam's Club using AA credit union"`).
+    *   **Smarter Envelope Matching:** Pass compact merchant → envelope history from the user's past transactions (plus disambiguation rules like `"Sam's Club"` → **Groceries** vs `"Sam's Club Gas"` → **Gas**) so envelope auto-selection is accurate.
 *   **Siri Cold-Start Fix (Hash-Based):** Move Siri Shortcut from `?query=` params to `#siri/...` hash fragments (iOS strips query params on cold starts).
 *   **Denormalization Plan:** Review `mdFiles/DENORMALIZATION_PLAN.md` if Firestore read volume grows.
 *   **Repo Cleanup (Optional):** Decide whether to prune stale `.claude/worktrees/` folders and unmerged branch `claude/blissful-lehmann`.
