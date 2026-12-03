@@ -1,8 +1,8 @@
 # Last Session Notes — December 2, 2026
 
-**Key Achievement:** Full Project Audit & Security Lockdown + Transaction Bug Fixes + Convert Envelope to Piggybank Feature  
-**App Version:** v1.18.4 (Tagged & Deployed)  
-**Status:** ✅ All code, tests, CI, and Firebase Console security updates completed and deployed.
+**Key Achievement:** Full Project Audit & Security Lockdown + Transaction Bug Fixes + Convert Envelope to Piggybank + Siri Parsing Improvements  
+**App Version:** v1.18.4 (Tagged & Deployed — GitHub Pages + Firebase Cloud Function `parseTransaction`)  
+**Status:** ✅ All code, tests, CI, GitHub Pages PWA, Firestore Rules, and `parseTransaction(us-central1)` Cloud Function deployed. Now in a ~2-week real-world testing period.
 
 ---
 
@@ -24,6 +24,15 @@
 ### 3. Siri Query Parsing Improvements (v1.18.4)
 *   **No More Echoed Notes:** Updated `parseTransaction` Gemini prompt (`functions/src/index.ts`), `SiriService.ts`, and `smartTransactionParser.ts` so `description` (`Note`) stays blank unless a specific item/reason is stated.
 *   **Merchant-History Envelope Matching:** Added `buildMerchantEnvelopeHistory` & `matchEnvelopeFromHistory` to pass the user's top 50 `merchant → envelope` mappings from past transactions to Gemini and the local fallback parser, with specific disambiguation (e.g., `"Sam's Club"` → **Groceries** vs. `"Sam's Club Gas"` → **Gas**).
+*   **Backend Deployed:** Deployed `functions:parseTransaction(us-central1)` to Firebase (`personal-budget-pwa-5defb`) so live Gemini AI uses the new prompt and `merchantHistory`.
+
+---
+
+## 🧪 Real-World Testing Window (Next ~2 Weeks)
+Items to monitor in day-to-day usage before the next dev session:
+*   **Transaction entry:** Verify Dec 1 / 1st-of-month dates no longer show `"Budget Mismatch"` and that the modal always closes promptly without duplicate transactions.
+*   **Piggybanks & conversions:** Verify converted envelopes (like **Subscriptions**) carry over cleanly into next month, keep `Balance Start Month` accurate, and keep **Available to Budget** in sync when editing contributions or pausing.
+*   **Siri Shortcuts:** Verify **Note** stays blank unless a specific item/reason is spoken, and check envelope auto-matching (e.g. `"Sam's Club"` vs. `"Sam's Club Gas"`).
 
 ---
 
