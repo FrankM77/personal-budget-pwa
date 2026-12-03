@@ -43,8 +43,11 @@ Items to monitor in day-to-day usage before the next dev session:
 ---
 
 ## 📋 Next Session Planning
+*   **Startup Scalability — Piggybank Cold-Start Bottleneck (High Priority as History Grows):**
+    *   *Problem:* `init()` in `src/stores/budgetStoreData.ts` currently fetches **every month of transactions** back to the oldest piggybank's `createdAt` and discards non-piggybank transactions. As multi-year history grows, cold-start reads and load times will scale linearly.
+    *   *Phase 1 (Quick Win):* Query only piggybank transactions directly by `envelopeId` (using the existing `transactions: envelopeId ASC, date DESC` composite index in `firestore.indexes.json`) instead of scanning every calendar month.
+    *   *Phase 2 (Long-Term):* Implement `mdFiles/DENORMALIZATION_PLAN.md` (`cachedBalance` / monthly summaries) so startup reads stay constant `O(1)` regardless of years of transaction history.
 *   **Siri Cold-Start Fix (Hash-Based):** Move Siri Shortcut from `?query=` params to `#siri/...` hash fragments (iOS strips query params on cold starts).
-*   **Denormalization Plan:** Review `mdFiles/DENORMALIZATION_PLAN.md` if Firestore read volume grows.
 *   **Repo Cleanup (Optional):** Decide whether to prune stale `.claude/worktrees/` folders and unmerged branch `claude/blissful-lehmann`.
 
 ---
