@@ -13,11 +13,15 @@ import logger from '../utils/logger';
  * even if the app is already open/focused.
  */
 export const SiriQueryHandler: React.FC = () => {
-  const { envelopes, appSettings } = useBudgetStore();
+  const envelopes = useBudgetStore((s) => s.envelopes);
+  const transactions = useBudgetStore((s) => s.transactions);
+  const appSettings = useBudgetStore((s) => s.appSettings);
   const isProcessing = useRef(false);
-  // Use ref for envelopes to avoid re-subscribing on every store update
+  // Use refs to avoid re-subscribing on every store update
   const envelopesRef = useRef(envelopes);
   envelopesRef.current = envelopes;
+  const transactionsRef = useRef(transactions);
+  transactionsRef.current = transactions;
 
   const siriToken = appSettings?.siriToken;
 
@@ -54,7 +58,7 @@ export const SiriQueryHandler: React.FC = () => {
           }
         }
 
-        const result = await parseSiriQuery(data.query, envelopesRef.current);
+        const result = await parseSiriQuery(data.query, envelopesRef.current, transactionsRef.current);
 
         sessionStorage.setItem('siriParsedData', JSON.stringify(result));
         sessionStorage.setItem('siriQuery', data.query);

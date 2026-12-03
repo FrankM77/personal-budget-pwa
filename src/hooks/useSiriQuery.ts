@@ -15,7 +15,9 @@ import logger from '../utils/logger';
  */
 export function useSiriQuery() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { envelopes, isLoading } = useBudgetStore();
+  const envelopes = useBudgetStore((s) => s.envelopes);
+  const transactions = useBudgetStore((s) => s.transactions);
+  const isLoading = useBudgetStore((s) => s.isLoading);
   const [parsedData, setParsedData] = useState<ParsedTransaction | null>(null);
   const [isParsing, setIsParsing] = useState(false);
   const [siriQuery, setSiriQuery] = useState<string | null>(null);
@@ -43,7 +45,7 @@ export function useSiriQuery() {
 
     setSiriQuery(query);
     setIsParsing(true);
-parseSiriQuery(query, envelopes)
+    parseSiriQuery(query, envelopes, transactions)
   .then((result) => {
     setParsedData(result);
   })
@@ -60,7 +62,7 @@ parseSiriQuery(query, envelopes)
     setSearchParams(newParams, { replace: true });
   });
 
-  }, [query, envelopes, isLoading, searchParams, setSearchParams]);
+  }, [query, envelopes, transactions, isLoading, searchParams, setSearchParams]);
 
   const clearParsedData = useCallback(() => {
     setParsedData(null);

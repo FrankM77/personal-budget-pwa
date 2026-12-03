@@ -1,7 +1,7 @@
 # Last Session Notes — December 2, 2026
 
 **Key Achievement:** Full Project Audit & Security Lockdown + Transaction Bug Fixes + Convert Envelope to Piggybank Feature  
-**App Version:** v1.18.3 (Tagged & Deployed)  
+**App Version:** v1.18.4 (Tagged & Deployed)  
 **Status:** ✅ All code, tests, CI, and Firebase Console security updates completed and deployed.
 
 ---
@@ -21,6 +21,10 @@
 *   **v1.18.2 — Available to Budget Sync:** Updated `handleSavePiggybank` in `EnvelopeDetail` and `updatePiggybankContribution` so editing a piggybank's monthly contribution or pause toggle immediately syncs `allocations[currentMonth]` and recalculates **Available to Budget** on the main screen.
 *   **v1.18.3 — Auto-Deduplicate Hidden Allocation Transactions:** Consolidated automatic allocation transaction syncing into `syncAllocationTransaction` in `budgetStoreAllocations.ts` so saving any allocation automatically detects and hard-deletes duplicate hidden `'Budgeted'` / `'Piggybank Contribution'` transactions in the same month.
 
+### 3. Siri Query Parsing Improvements (v1.18.4)
+*   **No More Echoed Notes:** Updated `parseTransaction` Gemini prompt (`functions/src/index.ts`), `SiriService.ts`, and `smartTransactionParser.ts` so `description` (`Note`) stays blank unless a specific item/reason is stated.
+*   **Merchant-History Envelope Matching:** Added `buildMerchantEnvelopeHistory` & `matchEnvelopeFromHistory` to pass the user's top 50 `merchant → envelope` mappings from past transactions to Gemini and the local fallback parser, with specific disambiguation (e.g., `"Sam's Club"` → **Groceries** vs. `"Sam's Club Gas"` → **Gas**).
+
 ---
 
 ## 🛠️ Technical Debt & Removals Documented
@@ -30,14 +34,11 @@
 ---
 
 ## 📋 Next Session Planning
-*   **Siri Query Parsing Improvements (`parseTransaction` + `SiriService`):**
-    *   **Stop echoing raw phrase into Notes:** Update the Gemini prompt in `functions/src/index.ts` so `description` (`Note`) returns `null`/blank unless the user states a specific item or reason (instead of copying `"I spent 24.52 at Sam's Club using AA credit union"`).
-    *   **Smarter Envelope Matching:** Pass compact merchant → envelope history from the user's past transactions (plus disambiguation rules like `"Sam's Club"` → **Groceries** vs `"Sam's Club Gas"` → **Gas**) so envelope auto-selection is accurate.
 *   **Siri Cold-Start Fix (Hash-Based):** Move Siri Shortcut from `?query=` params to `#siri/...` hash fragments (iOS strips query params on cold starts).
 *   **Denormalization Plan:** Review `mdFiles/DENORMALIZATION_PLAN.md` if Firestore read volume grows.
 *   **Repo Cleanup (Optional):** Decide whether to prune stale `.claude/worktrees/` folders and unmerged branch `claude/blissful-lehmann`.
 
 ---
-**Verification Commands:** `npm test` (3 files, 15/15 passed) · `npm run lint` (0 errors) · `npm run build` (Passed)  
-**GitHub Tags:** `v1.17.21`, `v1.18.0`, `v1.18.1`, `v1.18.2`, `v1.18.3`  
+**Verification Commands:** `npm test` (4 files, 19/19 passed) · `npm run lint` (0 errors) · `npm run build` (Passed)  
+**GitHub Tags:** `v1.17.21`, `v1.18.0`, `v1.18.1`, `v1.18.2`, `v1.18.3`, `v1.18.4`  
 **Production URL:** https://FrankM77.github.io/personal-budget-pwa/

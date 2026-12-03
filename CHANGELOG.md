@@ -2,6 +2,12 @@
 
 All notable changes to Personal Budget PWA will be documented in this file.
 
+## [1.18.4] - 2026-12-02
+
+### 🎙️ **SIRI PARSING IMPROVEMENTS**
+- **Cleaner Notes**: Updated `parseTransaction` (Gemini prompt), `SiriService`, and `smartTransactionParser` so `Note` stays blank unless the user explicitly states a specific item or reason (no longer echoing the raw spoken phrase).
+- **Smarter Envelope Matching**: Added `buildMerchantEnvelopeHistory` and `matchEnvelopeFromHistory` (longest/most-specific match first) to pass the user's top 50 past `merchant → envelope` mappings to Gemini and the offline fallback parser, with disambiguation rules (e.g. `"Sam's Club"` → **Groceries** vs. `"Sam's Club Gas"` → **Gas**).
+
 ## [1.18.3] - 2026-12-02
 
 ### 🐛 **BUG FIXES**

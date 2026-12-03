@@ -138,9 +138,10 @@ export const parseTransaction = onCall(
     // Check rate limiting
     await checkRateLimit(request.auth.uid);
 
-    const { text, userEnvelopes } = request.data as {
+    const { text, userEnvelopes, merchantHistory } = request.data as {
       text?: unknown;
       userEnvelopes?: unknown;
+      merchantHistory?: unknown;
     };
 
     if (!text || typeof text !== 'string') {
@@ -162,33 +163,64 @@ export const parseTransaction = onCall(
       .filter((env) => env.length > 0)
       .slice(0, 100);
 
+    const sanitizedHistory = Array.isArray(merchantHistory)
+      ? merchantHistory
+          .filter(
+            (item): item is { merchant: string; envelope: string } =>
+              typeof item === 'object' &&
+              item !== null &&
+              typeof (item as Record<string, unknown>).merchant === 'string' &&
+              typeof (item as Record<string, unknown>).envelope === 'string'
+          )
+          .map((item) => ({
+            merchant: sanitizePromptValue(item.merchant, 80),
+            envelope: sanitizePromptValue(item.envelope, 80),
+          }))
+          .filter((item) => item.merchant.length > 0 && item.envelope.length > 0)
+          .slice(0, 50)
+      : [];
+
+    const historySection =
+      sanitizedHistory.length > 0
+        ? `\nUser's past merchant → envelope history (prefer exact/more-specific matches):\n${sanitizedHistory
+            .map((h) => `- ${h.merchant} → ${h.envelope}`)
+            .join('\n')}\n`
+        : '';
+
     try {
       const prompt = `You are a transaction parser for a budgeting app. Parse the following natural language input into structured transaction data.
 
 Input: "${sanitizedText}"
 
 Available budget envelopes: ${sanitizedEnvelopes.join(', ')}
+${historySection}
+ENVELOPE MATCHING RULES:
+1. Check the user's past merchant → envelope history first. Prefer more specific matches over general ones (e.g., "Sam's Club Gas" or any mention of "gas"/"fuel" at a warehouse club should match "Gas", whereas "Sam's Club" without gas/fuel should match "Groceries").
+2. Use fuzzy matching and common synonyms for envelope names:
+   - "Grocery" or "Groceries" → "Groceries"
+   - "Restaurant" or "Restaurants" → "Restaurants"
+   - "Gas", "Fuel", "Gas Station" → "Gas"
+   - "Gym" → "Gym Membership"
+3. The returned "envelope" MUST exactly match one of the available budget envelopes above, or be null if no envelope fits well.
 
-IMPORTANT: Match envelope names using fuzzy matching. Consider common variations like singular/plural forms, abbreviations, and synonyms. For example:
-- "Grocery" or "Groceries" should match an envelope named "Groceries"
-- "Restaurant" or "Restaurants" should match an envelope named "Restaurants"
-- "Gas" should match "Gas Station" or "Fuel"
-- "Gym" should match "Gym Membership"
-
-Use the available envelopes list above and choose the closest match. If no envelope matches well, return null for the envelope field.
+NOTE ("description") RULES:
+- Return null for "description" UNLESS the user explicitly states a specific item, purpose, or reason (e.g. "birthday cake", "oil change", "unused monthly refund").
+- NEVER echo or paraphrase the raw input sentence, merchant name, dollar amount, payment method, or envelope name into "description".
 
 Return ONLY a valid JSON object with these fields:
 - "merchant": string or null (the store/vendor name)
 - "amount": number or null (the dollar amount)
 - "envelope": string or null (must be one of the available envelopes above, or null if no match)
-- "description": string or null (a brief description of the transaction)
-- "paymentMethodName": string or null (the payment method name, e.g. "Chase Amazon"; often comes after phrases like "with <payment method>" or "using <payment method>")
+- "description": string or null (ONLY a specific item/reason if stated; otherwise null)
+- "paymentMethodName": string or null (the payment method name, e.g. "Chase Amazon" or "AA credit union"; often follows "with" or "using")
 - "type": "Income" or "Expense" (default to "Expense" unless the input clearly indicates income like "paycheck", "salary", "refund", etc.)
 
 Examples:
-- "Grocery transaction at Walmart for $33.28" → {"merchant":"Walmart","amount":33.28,"envelope":"Groceries","description":"Grocery transaction at Walmart","paymentMethodName":null,"type":"Expense"}
-- "Grocery transaction at Walmart for $33.28 using Chase Amazon" → {"merchant":"Walmart","amount":33.28,"envelope":"Groceries","description":"Grocery transaction at Walmart","paymentMethodName":"Chase Amazon","type":"Expense"}
-- "Got paid 2500 paycheck" → {"merchant":null,"amount":2500,"envelope":null,"description":"Paycheck","type":"Income"}
+- "I spent 24.52 at Sam's Club using AA credit union" → {"merchant":"Sam's Club","amount":24.52,"envelope":"Groceries","description":null,"paymentMethodName":"AA credit union","type":"Expense"}
+- "Spent $45.00 at Sam's Club Gas with Apple Card" → {"merchant":"Sam's Club Gas","amount":45,"envelope":"Gas","description":null,"paymentMethodName":"Apple Card","type":"Expense"}
+- "Grocery transaction at Walmart for $33.28 using Chase Amazon" → {"merchant":"Walmart","amount":33.28,"envelope":"Groceries","description":null,"paymentMethodName":"Chase Amazon","type":"Expense"}
+- "Spent $28.50 at Target for birthday gift using Chase" → {"merchant":"Target","amount":28.5,"envelope":null,"description":"Birthday gift","paymentMethodName":"Chase","type":"Expense"}
+- "Got paid 2500 paycheck" → {"merchant":null,"amount":2500,"envelope":null,"description":"Paycheck","paymentMethodName":null,"type":"Income"}
 
 Respond with ONLY the JSON object, no markdown, no explanation.`;
 

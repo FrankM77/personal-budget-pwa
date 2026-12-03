@@ -21,7 +21,7 @@ interface AddTransactionViewProps {
 }
 
 export const AddTransactionView: React.FC<AddTransactionViewProps> = ({ onClose, onSaved }) => {
-  const { envelopes, addTransaction, currentMonth, appSettings } = useBudgetStore();
+  const { envelopes, transactions, addTransaction, currentMonth, appSettings } = useBudgetStore();
   const { showToast } = useToastStore();
   const { parsedData, isParsing, siriQuery, clearParsedData } = useSiriQuery();
 
@@ -34,6 +34,8 @@ export const AddTransactionView: React.FC<AddTransactionViewProps> = ({ onClose,
     }
     if (data.description) {
       setNote(data.description);
+    } else {
+      setNote('');
     }
     if (data.type) {
       setTransactionType(data.type === 'Income' ? 'income' : 'expense');
@@ -89,7 +91,7 @@ export const AddTransactionView: React.FC<AddTransactionViewProps> = ({ onClose,
       }
       try {
         logger.log('🎙️ Siri: Parsing raw query from sessionStorage:', storedRawSiriQuery);
-        const data = await parseSiriQuery(storedRawSiriQuery, envelopes);
+        const data = await parseSiriQuery(storedRawSiriQuery, envelopes, transactions);
         applyParsedSiriData(data, storedRawSiriQuery);
         sessionStorage.removeItem('siriRawQuery');
         sessionStorage.removeItem('siriQuery');
