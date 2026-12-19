@@ -2,6 +2,11 @@
 
 All notable changes to Personal Budget PWA will be documented in this file.
 
+## [1.18.8] - 2026-12-19
+
+### 🐛 **BUG FIXES**
+- **Event-Free Siri Cold-Start Hydration**: Replaced `open-add-transaction-modal` / `siri-query-ready` window events and `sessionStorage` handoffs with a dedicated `localStorage`-backed Zustand store (`useSiriStore`). `SiriQueryHandler` now uses `getDocFromServer` (bypassing empty local cache on cold start) plus visibility/focus re-checks, `App.tsx` opens `AddTransactionView` reactively when `isInitialized && isAuthenticated && pendingSiriIntent` is truthy and passes `pendingSiriIntent` directly as a prop, and `AddTransactionView` hydrates directly on mount/update before clearing the intent and deleting the Firestore doc.
+
 ## [1.18.7] - 2026-12-19
 
 ### 🐛 **BUG FIXES**

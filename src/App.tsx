@@ -10,6 +10,7 @@ import { SiriQueryHandler } from './components/SiriQueryHandler';
 import { useBudgetStore } from './stores/budgetStore';
 import { useAuthStore } from './stores/authStore';
 import { useToastStore } from './stores/toastStore';
+import { useSiriStore } from './stores/siriStore';
 import { auth } from './firebase';
 import logger from './utils/logger';
 
@@ -34,6 +35,9 @@ function App() {
   const offlineGracePeriod = useAuthStore((s) => s.offlineGracePeriod);
   const currentUser = useAuthStore((s) => s.currentUser);
   const showToast = useToastStore((s) => s.showToast);
+  const pendingSiriIntent = useSiriStore((s) => s.pendingIntent);
+  const captureIncomingIntent = useSiriStore((s) => s.captureIncomingIntent);
+  const clearPendingIntent = useSiriStore((s) => s.clearPendingIntent);
 
   // Dismiss launch screen immediately once auth is ready (max 2000ms fallback)
   const [launchTimedOut, setLaunchTimedOut] = useState(false);
@@ -44,55 +48,40 @@ function App() {
     return () => clearTimeout(maxTimer);
   }, []);
 
-  // Capture any incoming Siri URL params or localStorage handoff immediately on boot
-  // BEFORE auth redirects or route transitions can run. Never clear them here —
-  // AddTransactionView clears them only after it mounts and hydrates the form.
+  // Re-check URL params and localStorage (from public/siri.html) on boot and when the PWA
+  // returns to the foreground (e.g. after a Safari/WebView redirect on iOS).
   useEffect(() => {
-    try {
-      const searchParams = new URLSearchParams(window.location.search);
-      let incomingQuery = searchParams.get('query');
+    captureIncomingIntent();
 
-      if (!incomingQuery && window.location.hash.includes('?')) {
-        const hashQueryPart = window.location.hash.slice(window.location.hash.indexOf('?') + 1);
-        incomingQuery = new URLSearchParams(hashQueryPart).get('query');
+    const handleResume = () => {
+      if (document.visibilityState === 'visible') {
+        captureIncomingIntent();
       }
-
-      if (!incomingQuery) {
-        const lsQuery = localStorage.getItem('siriQuery');
-        const lsTs = Number(localStorage.getItem('siriQueryTimestamp') || '0');
-        if (lsQuery && Date.now() - lsTs < 120000) {
-          incomingQuery = lsQuery;
-        }
+    };
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === 'siriQuery' || e.key === 'pendingSiriIntent') {
+        captureIncomingIntent();
       }
+    };
 
-      if (incomingQuery && incomingQuery.trim().length > 0) {
-        logger.log('🎙️ Siri: Captured cold-start query before auth/routing');
-        sessionStorage.setItem('siriRawQuery', incomingQuery.trim());
-        sessionStorage.setItem('siriPendingModal', '1');
-      }
-    } catch (error) {
-      logger.error('🎙️ Siri: Failed to capture startup query:', error);
-    }
-  }, []);
+    window.addEventListener('focus', handleResume);
+    window.addEventListener('storage', handleStorage);
+    document.addEventListener('visibilitychange', handleResume);
 
-  // Once auth + store initialization finish, open AddTransactionView if a Siri intent is pending
+    return () => {
+      window.removeEventListener('focus', handleResume);
+      window.removeEventListener('storage', handleStorage);
+      document.removeEventListener('visibilitychange', handleResume);
+    };
+  }, [captureIncomingIntent]);
+
+  // Reactively open AddTransactionView whenever auth is ready and a pending Siri intent exists.
+  // Does not depend on window custom event timing.
   useEffect(() => {
-    if (!isInitialized || !isAuthenticated) return;
-    const hasPendingSiri =
-      sessionStorage.getItem('siriPendingModal') === '1' ||
-      !!sessionStorage.getItem('siriParsedData') ||
-      !!sessionStorage.getItem('siriRawQuery');
-    if (hasPendingSiri) {
+    if (isInitialized && isAuthenticated && pendingSiriIntent) {
       setShowAddTransactionModal(true);
     }
-  }, [isInitialized, isAuthenticated]);
-
-  // Listen for Siri-triggered modal open event
-  useEffect(() => {
-    const handler = () => setShowAddTransactionModal(true);
-    window.addEventListener('open-add-transaction-modal', handler);
-    return () => window.removeEventListener('open-add-transaction-modal', handler);
-  }, []);
+  }, [isInitialized, isAuthenticated, pendingSiriIntent]);
 
   // Initialize Firebase Auth
   useEffect(() => {
@@ -302,13 +291,23 @@ function App() {
             <div className="fixed inset-0 z-[60]">
               <div
                 className="absolute inset-0 bg-black/40 backdrop-blur-sm"
-                onClick={() => setShowAddTransactionModal(false)}
+                onClick={() => {
+                  clearPendingIntent();
+                  setShowAddTransactionModal(false);
+                }}
               />
               <div className="absolute inset-0">
                 <Suspense fallback={<LoadingScreen message="Loading..." />}>
                   <AddTransactionView
-                    onClose={() => setShowAddTransactionModal(false)}
-                    onSaved={() => setShowAddTransactionModal(false)}
+                    pendingSiriIntent={pendingSiriIntent}
+                    onClose={() => {
+                      clearPendingIntent();
+                      setShowAddTransactionModal(false);
+                    }}
+                    onSaved={() => {
+                      clearPendingIntent();
+                      setShowAddTransactionModal(false);
+                    }}
                   />
                 </Suspense>
               </div>

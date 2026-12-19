@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react';
-import { doc, deleteDoc, getDoc, onSnapshot } from 'firebase/firestore';
+import { doc, deleteDoc, getDoc, getDocFromServer, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useBudgetStore } from '../stores/budgetStore';
 import { useAuthStore } from '../stores/authStore';
+import { useSiriStore } from '../stores/siriStore';
 import { parseSiriQuery } from '../services/SiriService';
 import logger from '../utils/logger';
 
@@ -10,9 +11,10 @@ import logger from '../utils/logger';
  * Checks Firestore for a pending Siri query (stored by the Cloud Function
  * when the Siri Shortcut calls "Get Contents of URL").
  *
- * Waits for auth initialization, stores parsed data in sessionStorage, and
- * defers deleting the Firestore intent until AddTransactionView has actually
- * mounted and hydrated the form (preventing cold-start lazy-load race conditions).
+ * Writes the pending intent directly into Zustand state (`useSiriStore`,
+ * persisted to localStorage) instead of relying on window event timing.
+ * Defers deleting the Firestore intent doc until AddTransactionView has
+ * actually mounted and hydrated the form.
  */
 export const SiriQueryHandler: React.FC = () => {
   const envelopes = useBudgetStore((s) => s.envelopes);
@@ -57,6 +59,20 @@ export const SiriQueryHandler: React.FC = () => {
       isProcessing.current = true;
       if (ts) processedTimestamps.current.add(ts);
 
+      const intentId = `fs-${ts || Date.now()}-${data.query}`;
+      const setPendingIntent = useSiriStore.getState().setPendingIntent;
+
+      // Immediately publish pending intent so App.tsx opens AddTransactionView right away
+      // (showing the "Parsing voice input..." banner instead of leaving the user on the home screen).
+      setPendingIntent({
+        id: intentId,
+        rawQuery: data.query,
+        pendingDocToken: siriToken,
+        source: 'firestore',
+        isParsing: true,
+        timestamp: ts || Date.now(),
+      });
+
       try {
         // Wait for envelopes to load if needed before parsing
         if (envelopesRef.current.length === 0) {
@@ -68,28 +84,43 @@ export const SiriQueryHandler: React.FC = () => {
 
         const result = await parseSiriQuery(data.query, envelopesRef.current, transactionsRef.current);
 
-        // Persist parsed payload + pending token in sessionStorage BEFORE opening lazy modal.
-        // AddTransactionView will clear sessionStorage and delete the Firestore doc only AFTER
-        // it mounts and hydrates the form.
-        sessionStorage.setItem('siriParsedData', JSON.stringify(result));
-        sessionStorage.setItem('siriQuery', data.query);
-        sessionStorage.setItem('siriPendingModal', '1');
-        sessionStorage.setItem('siriPendingDocToken', siriToken);
-
-        window.dispatchEvent(new CustomEvent('open-add-transaction-modal'));
-        window.dispatchEvent(new CustomEvent('siri-query-ready'));
+        // Publish parsed payload into Zustand state + localStorage.
+        // AddTransactionView hydrates reactively from this state and then deletes the Firestore doc.
+        setPendingIntent({
+          id: intentId,
+          rawQuery: data.query,
+          parsedData: result,
+          pendingDocToken: siriToken,
+          source: 'firestore',
+          isParsing: false,
+          timestamp: ts || Date.now(),
+        });
       } catch (error) {
         if (ts) processedTimestamps.current.delete(ts);
         logger.error('🎙️ Siri: Error processing query:', error);
+        // Clear parsing flag so AddTransactionView isn't stuck on the loading banner
+        setPendingIntent({
+          id: intentId,
+          rawQuery: data.query,
+          pendingDocToken: siriToken,
+          source: 'firestore',
+          isParsing: false,
+          timestamp: ts || Date.now(),
+        });
       } finally {
         isProcessing.current = false;
       }
     };
 
-    // 1. Initial check (for cold starts)
+    // 1. Direct server check (for cold starts & app resume — bypasses potentially empty local cache)
     const checkImmediately = async () => {
       try {
-        const snapshot = await getDoc(docRef);
+        let snapshot;
+        try {
+          snapshot = await getDocFromServer(docRef);
+        } catch {
+          snapshot = await getDoc(docRef);
+        }
         if (snapshot.exists()) {
           await processQueryData(snapshot.data());
         }
@@ -110,10 +141,21 @@ export const SiriQueryHandler: React.FC = () => {
       }
     );
 
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void checkImmediately();
+      }
+    };
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
     void checkImmediately();
 
     return () => {
       unsubscribe();
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
     };
   }, [siriToken, isInitialized, isAuthenticated]);
 
