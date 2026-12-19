@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { AlertTriangle, Mic } from 'lucide-react';
+import { doc, deleteDoc } from 'firebase/firestore';
+import { db } from '../firebase';
 import { useBudgetStore } from '../stores/budgetStore';
 import { useToastStore } from '../stores/toastStore';
 import { SplitTransactionHelper } from '../components/SplitTransactionHelper';
@@ -23,7 +25,39 @@ interface AddTransactionViewProps {
 export const AddTransactionView: React.FC<AddTransactionViewProps> = ({ onClose, onSaved }) => {
   const { envelopes, transactions, addTransaction, currentMonth, appSettings } = useBudgetStore();
   const { showToast } = useToastStore();
-  const { parsedData, isParsing, siriQuery, clearParsedData } = useSiriQuery();
+  const { parsedData, isParsing, siriQuery, clearParsedData, markQueryHydrated } = useSiriQuery();
+  const isParsingStoredRef = useRef(false);
+
+  // Clean up all pending Siri state (sessionStorage, localStorage, URL param, Firestore doc)
+  // ONLY after AddTransactionView has actually hydrated the form.
+  const clearPendingSiriIntent = () => {
+    const pendingToken = sessionStorage.getItem('siriPendingDocToken');
+    sessionStorage.removeItem('siriParsedData');
+    sessionStorage.removeItem('siriQuery');
+    sessionStorage.removeItem('siriRawQuery');
+    sessionStorage.removeItem('siriPendingModal');
+    sessionStorage.removeItem('siriPendingDocToken');
+    localStorage.removeItem('siriQuery');
+    localStorage.removeItem('siriQueryTimestamp');
+
+    // Clean any ?query= param from window.location.search or hash
+    markQueryHydrated();
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('query')) {
+        url.searchParams.delete('query');
+        window.history.replaceState({}, document.title, url.pathname + url.search + url.hash);
+      }
+    } catch {
+      // Ignore URL cleanup errors
+    }
+
+    if (pendingToken) {
+      deleteDoc(doc(db, 'siriQueries', pendingToken)).catch(err =>
+        logger.error('🎙️ Siri: Failed to delete hydrated siriQueries doc:', err)
+      );
+    }
+  };
 
   const applyParsedSiriData = (data: any, queryText: string) => {
     if (data.amount !== null) {
@@ -74,29 +108,29 @@ export const AddTransactionView: React.FC<AddTransactionViewProps> = ({ onClose,
         applyParsedSiriData(data, storedSiriQuery);
         logger.log('🎙️ Siri: Pre-filled form from sessionStorage');
         
-        // Clear sessionStorage after using
-        sessionStorage.removeItem('siriParsedData');
-        sessionStorage.removeItem('siriQuery');
-        sessionStorage.removeItem('siriRawQuery');
+        // Clear pending Siri intent only AFTER form hydration succeeds
+        clearPendingSiriIntent();
       } catch (error) {
         logger.error('🎙️ Siri: Failed to parse stored data:', error);
       }
       return;
     }
 
-    if (storedRawSiriQuery) {
+    if (storedRawSiriQuery && !isParsingStoredRef.current) {
       if (envelopes.length === 0) {
         logger.log('🎙️ Siri: Waiting for envelopes before parsing raw startup query');
         return;
       }
+      isParsingStoredRef.current = true;
       try {
         logger.log('🎙️ Siri: Parsing raw query from sessionStorage:', storedRawSiriQuery);
         const data = await parseSiriQuery(storedRawSiriQuery, envelopes, transactions);
         applyParsedSiriData(data, storedRawSiriQuery);
-        sessionStorage.removeItem('siriRawQuery');
-        sessionStorage.removeItem('siriQuery');
+        clearPendingSiriIntent();
       } catch (error) {
         logger.error('🎙️ Siri: Failed to parse raw stored query:', error);
+      } finally {
+        isParsingStoredRef.current = false;
       }
     }
   };
@@ -136,14 +170,16 @@ export const AddTransactionView: React.FC<AddTransactionViewProps> = ({ onClose,
   const [isSaving, setIsSaving] = useState(false);
   const isSubmittingRef = useRef(false);
 
-  // Pre-fill form when Siri parsed data arrives
+  // Pre-fill form when Siri parsed data arrives via URL ?query= hook
   useEffect(() => {
     if (!parsedData || siriPrefilled) return;
     applyParsedSiriData(parsedData, siriQuery || storedSiriQueryText || '');
+    clearPendingSiriIntent();
     logger.log('🎙️ Siri: Pre-filled form with parsed data:', parsedData);
   }, [parsedData, siriPrefilled, appSettings?.paymentSources]);
 
   const handleClose = () => {
+    sessionStorage.removeItem('siriPendingModal');
     if (onClose) {
       onClose();
       return;

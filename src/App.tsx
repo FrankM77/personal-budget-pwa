@@ -44,6 +44,49 @@ function App() {
     return () => clearTimeout(maxTimer);
   }, []);
 
+  // Capture any incoming Siri URL params or localStorage handoff immediately on boot
+  // BEFORE auth redirects or route transitions can run. Never clear them here —
+  // AddTransactionView clears them only after it mounts and hydrates the form.
+  useEffect(() => {
+    try {
+      const searchParams = new URLSearchParams(window.location.search);
+      let incomingQuery = searchParams.get('query');
+
+      if (!incomingQuery && window.location.hash.includes('?')) {
+        const hashQueryPart = window.location.hash.slice(window.location.hash.indexOf('?') + 1);
+        incomingQuery = new URLSearchParams(hashQueryPart).get('query');
+      }
+
+      if (!incomingQuery) {
+        const lsQuery = localStorage.getItem('siriQuery');
+        const lsTs = Number(localStorage.getItem('siriQueryTimestamp') || '0');
+        if (lsQuery && Date.now() - lsTs < 120000) {
+          incomingQuery = lsQuery;
+        }
+      }
+
+      if (incomingQuery && incomingQuery.trim().length > 0) {
+        logger.log('🎙️ Siri: Captured cold-start query before auth/routing');
+        sessionStorage.setItem('siriRawQuery', incomingQuery.trim());
+        sessionStorage.setItem('siriPendingModal', '1');
+      }
+    } catch (error) {
+      logger.error('🎙️ Siri: Failed to capture startup query:', error);
+    }
+  }, []);
+
+  // Once auth + store initialization finish, open AddTransactionView if a Siri intent is pending
+  useEffect(() => {
+    if (!isInitialized || !isAuthenticated) return;
+    const hasPendingSiri =
+      sessionStorage.getItem('siriPendingModal') === '1' ||
+      !!sessionStorage.getItem('siriParsedData') ||
+      !!sessionStorage.getItem('siriRawQuery');
+    if (hasPendingSiri) {
+      setShowAddTransactionModal(true);
+    }
+  }, [isInitialized, isAuthenticated]);
+
   // Listen for Siri-triggered modal open event
   useEffect(() => {
     const handler = () => setShowAddTransactionModal(true);

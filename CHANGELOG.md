@@ -2,6 +2,11 @@
 
 All notable changes to Personal Budget PWA will be documented in this file.
 
+## [1.18.7] - 2026-12-19
+
+### 🐛 **BUG FIXES**
+- **Siri Cold-Start Race Condition**: Fixed mobile cold-start Siri launches failing to open or pre-fill the lazy-loaded `AddTransactionView`. Incoming `?query=` URL params, `localStorage` handoffs, and Firestore `siriQueries` intents are now captured into `sessionStorage` immediately on boot, wait for auth and store hydration before opening `AddTransactionView` inside `<Suspense>`, and are only cleared (including deleting the Firestore doc and stripping `?query=`) after the form has hydrated.
+
 ## [1.18.6] - 2026-12-19
 
 ### ⚡ **PERFORMANCE — ASSET OPTIMIZATION**
