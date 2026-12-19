@@ -2,6 +2,13 @@
 
 All notable changes to Personal Budget PWA will be documented in this file.
 
+## [1.18.5] - 2026-12-19
+
+### ⚡ **PERFORMANCE — INITIAL LOAD OPTIMIZATION**
+- **53% Smaller Main Bundle (`709 kB → 333 kB`, gzip `208 kB → 100 kB`)**: Dynamically imported `moveable` (`247 kB`) after first paint and lazy-loaded `EnvelopeDetail`, `AddTransactionView`, `LoginView`, `ResetPasswordView`, `EmailVerificationView`, `GuidedTutorialOverlay`, `NewUserOnboarding`, `IncomeSourceModal`, `MoveToCategoryModal`, and `CopyPreviousMonthPrompt`.
+- **Zero Oversized Chunks**: Eliminated Vite's `>500 kB` chunk-size warning completely.
+- **Faster Splash Dismiss**: Removed the artificial `150 ms` delay after Firebase Auth initializes in `App.tsx`.
+
 ## [1.18.4] - 2026-12-02
 
 ### 🎙️ **SIRI PARSING IMPROVEMENTS**

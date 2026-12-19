@@ -2,9 +2,6 @@ import React, { Suspense, lazy } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { EnvelopeListView } from '../views/EnvelopeListView';
-import EnvelopeDetail from '../views/EnvelopeDetail';
-import { AddTransactionView } from '../views/AddTransactionView';
-import { EmailVerificationView } from '../views/EmailVerificationView';
 import { ErrorBoundary } from './ErrorBoundary';
 
 // Retry wrapper: if a lazy chunk fails to load (stale SW cache after deploy),
@@ -27,6 +24,9 @@ function lazyWithRetry(factory: () => Promise<{ default: React.ComponentType<any
 }
 
 // Lazy-loaded views (code-split for smaller initial bundle)
+const EnvelopeDetail = lazyWithRetry(() => import('../views/EnvelopeDetail'));
+const AddTransactionView = lazyWithRetry(() => import('../views/AddTransactionView').then(m => ({ default: m.AddTransactionView })));
+const EmailVerificationView = lazyWithRetry(() => import('../views/EmailVerificationView').then(m => ({ default: m.EmailVerificationView })));
 const SettingsView = lazyWithRetry(() => import('../views/SettingsView').then(m => ({ default: m.SettingsView })));
 const CategorySettingsView = lazyWithRetry(() => import('../views/CategorySettingsView').then(m => ({ default: m.CategorySettingsView })));
 const AddEnvelopeView = lazyWithRetry(() => import('../views/AddEnvelopeView').then(m => ({ default: m.AddEnvelopeView })));

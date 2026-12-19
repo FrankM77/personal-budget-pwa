@@ -1,31 +1,32 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, lazy, Suspense } from 'react';
 import { applyActionCode } from 'firebase/auth';
 import { HashRouter } from 'react-router-dom';
-import { LoginView } from './views/LoginView';
-import { ResetPasswordView } from './views/ResetPasswordView';
-import { EmailVerificationView } from './views/EmailVerificationView';
 import { LoadingScreen } from './components/ui/LoadingScreen';
 import { Toast } from './components/ui/Toast';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { BottomNavigation } from './components/BottomNavigation';
 import { AppRoutes } from './components/AppRoutes';
 import { SiriQueryHandler } from './components/SiriQueryHandler';
-import { GuidedTutorialOverlay } from './components/ui/guidedTutorialOverlay';
 import { useBudgetStore } from './stores/budgetStore';
 import { useAuthStore } from './stores/authStore';
 import { useToastStore } from './stores/toastStore';
-import { AddTransactionView } from './views/AddTransactionView';
 import { auth } from './firebase';
 import logger from './utils/logger';
 
+// Lazy-load secondary/conditional views so returning authenticated users only load the main view
+const LoginView = lazy(() => import('./views/LoginView').then(m => ({ default: m.LoginView })));
+const ResetPasswordView = lazy(() => import('./views/ResetPasswordView').then(m => ({ default: m.ResetPasswordView })));
+const EmailVerificationView = lazy(() => import('./views/EmailVerificationView').then(m => ({ default: m.EmailVerificationView })));
+const AddTransactionView = lazy(() => import('./views/AddTransactionView').then(m => ({ default: m.AddTransactionView })));
+const GuidedTutorialOverlay = lazy(() => import('./components/ui/guidedTutorialOverlay').then(m => ({ default: m.GuidedTutorialOverlay })));
+
 function App() {
-  // State: Mimicking @State private var showingLaunchScreen
-  const [showingLaunchScreen, setShowingLaunchScreen] = useState(true);
   const [showAddTransactionModal, setShowAddTransactionModal] = useState(false);
   const [resetPasswordCode, setResetPasswordCode] = useState<string | null>(null);
   const [renderTimestamp] = useState(() => Date.now());
   const appSettings = useBudgetStore((s) => s.appSettings);
   const isOnboardingActive = useBudgetStore((s) => s.isOnboardingActive);
+  const guidedTutorialStep = useBudgetStore((s) => s.guidedTutorialStep);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const isInitialized = useAuthStore((s) => s.isInitialized);
   const initializeAuth = useAuthStore((s) => s.initializeAuth);
@@ -34,20 +35,14 @@ function App() {
   const currentUser = useAuthStore((s) => s.currentUser);
   const showToast = useToastStore((s) => s.showToast);
 
-  // Adaptive launch screen: dismiss once auth is ready (max 2000ms fallback)
+  // Dismiss launch screen immediately once auth is ready (max 2000ms fallback)
+  const [launchTimedOut, setLaunchTimedOut] = useState(false);
   useEffect(() => {
     const maxTimer = setTimeout(() => {
-      setShowingLaunchScreen(false);
+      setLaunchTimedOut(true);
     }, 2000);
     return () => clearTimeout(maxTimer);
   }, []);
-
-  useEffect(() => {
-    if (isInitialized) {
-      const timer = setTimeout(() => setShowingLaunchScreen(false), 150);
-      return () => clearTimeout(timer);
-    }
-  }, [isInitialized]);
 
   // Listen for Siri-triggered modal open event
   useEffect(() => {
@@ -159,7 +154,7 @@ function App() {
   }, [appSettings?.fontSize]);
 
   // Splash Screen View - Show loading screen during initialization
-  if (showingLaunchScreen || !isInitialized) {
+  if (!isInitialized && !launchTimedOut) {
     return (
       <>
         <LoadingScreen message="Initializing Personal Budget..." />
@@ -172,21 +167,23 @@ function App() {
   if (resetPasswordCode) {
     return (
       <ErrorBoundary>
-        <ResetPasswordView 
-          oobCode={resetPasswordCode}
-          onSuccess={() => {
-            setResetPasswordCode(null);
-            // Clean up URL
-            const newUrl = window.location.pathname;
-            window.history.replaceState({}, document.title, newUrl);
-          }}
-          onCancel={() => {
-            setResetPasswordCode(null);
-            // Clean up URL
-            const newUrl = window.location.pathname;
-            window.history.replaceState({}, document.title, newUrl);
-          }}
-        />
+        <Suspense fallback={<LoadingScreen message="Loading..." />}>
+          <ResetPasswordView 
+            oobCode={resetPasswordCode}
+            onSuccess={() => {
+              setResetPasswordCode(null);
+              // Clean up URL
+              const newUrl = window.location.pathname;
+              window.history.replaceState({}, document.title, newUrl);
+            }}
+            onCancel={() => {
+              setResetPasswordCode(null);
+              // Clean up URL
+              const newUrl = window.location.pathname;
+              window.history.replaceState({}, document.title, newUrl);
+            }}
+          />
+        </Suspense>
         <Toast />
       </ErrorBoundary>
     );
@@ -198,14 +195,18 @@ function App() {
     if (currentUser) {
       return (
         <ErrorBoundary>
-          <EmailVerificationView />
+          <Suspense fallback={<LoadingScreen message="Loading..." />}>
+            <EmailVerificationView />
+          </Suspense>
           <Toast />
         </ErrorBoundary>
       );
     }
     return (
       <ErrorBoundary>
-        <LoginView />
+        <Suspense fallback={<LoadingScreen message="Loading..." />}>
+          <LoginView />
+        </Suspense>
         <Toast />
       </ErrorBoundary>
     );
@@ -261,16 +262,22 @@ function App() {
                 onClick={() => setShowAddTransactionModal(false)}
               />
               <div className="absolute inset-0">
-                <AddTransactionView
-                  onClose={() => setShowAddTransactionModal(false)}
-                  onSaved={() => setShowAddTransactionModal(false)}
-                />
+                <Suspense fallback={<LoadingScreen message="Loading..." />}>
+                  <AddTransactionView
+                    onClose={() => setShowAddTransactionModal(false)}
+                    onSaved={() => setShowAddTransactionModal(false)}
+                  />
+                </Suspense>
               </div>
             </div>
           )}
 
-          {/* Guided Tutorial Overlay */}
-          <GuidedTutorialOverlay />
+          {/* Guided Tutorial Overlay - only load when active */}
+          {guidedTutorialStep !== null && (
+            <Suspense fallback={null}>
+              <GuidedTutorialOverlay />
+            </Suspense>
+          )}
 
           {/* Bottom Navigation - Only show on main app pages and when not onboarding */}
           {!isOnboardingActive && (

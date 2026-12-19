@@ -1,22 +1,24 @@
-import React, { useEffect, useState, useRef, useLayoutEffect, useMemo, useCallback } from 'react';
+import React, { useEffect, useState, useRef, useLayoutEffect, useMemo, useCallback, lazy, Suspense } from 'react';
 import { Plus, Wallet, PiggyBank, GripVertical, FolderOpen } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import Moveable from 'moveable';
+import type Moveable from 'moveable';
 import { useLongPress, LongPressEventType } from 'use-long-press';
 import { triggerHaptic } from '../utils/haptics';
 import { useEnvelopeList } from '../hooks/useEnvelopeList';
 import { MonthSelector } from '../components/ui/MonthSelector';
 import { SwipeableRow } from '../components/ui/SwipeableRow';
 import { LoadingScreen } from '../components/ui/LoadingScreen';
-import IncomeSourceModal from '../components/modals/IncomeSourceModal';
-import MoveToCategoryModal from '../components/modals/moveToCategoryModal';
-import CopyPreviousMonthPrompt from '../components/ui/CopyPreviousMonthPrompt';
 // import logger from '../utils/logger';
-import NewUserOnboarding from '../components/ui/NewUserOnboarding';
 import { PiggybankListItem } from '../components/PiggybankListItem';
 import { useBudgetStore } from '../stores/budgetStore';
 import { useNavigate } from 'react-router-dom';
 import type { IncomeSource, Envelope, Category, EnvelopeAllocation } from '../models/types';
+
+// Lazy-load conditional modals & prompts so initial bundle only ships the main budget view
+const IncomeSourceModal = lazy(() => import('../components/modals/IncomeSourceModal'));
+const MoveToCategoryModal = lazy(() => import('../components/modals/moveToCategoryModal'));
+const CopyPreviousMonthPrompt = lazy(() => import('../components/ui/CopyPreviousMonthPrompt'));
+const NewUserOnboarding = lazy(() => import('../components/ui/NewUserOnboarding'));
 
 // Helper to convert hex color to rgba (used for piggybank accents)
 const hexToRgba = (hex: string, alpha = 1) => {
@@ -299,6 +301,7 @@ const CategorySection = ({
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     const destroyMoveables = () => {
       Object.values(moveableInstances.current).forEach(instance => instance?.destroy());
       moveableInstances.current = {};
@@ -306,12 +309,15 @@ const CategorySection = ({
 
     if (!localEnvelopes.length) return;
 
-    const initializeMoveable = () => {
+    const initializeMoveable = async () => {
+      const { default: MoveableClass } = await import('moveable');
+      if (cancelled) return;
+
       localEnvelopes.forEach((envelope) => {
         const element = moveableRefs.current[envelope.id];
         if (!element || !reorderConstraintsRef.current) return;
 
-        const moveable = new Moveable(reorderConstraintsRef.current, {
+        const moveable = new MoveableClass(reorderConstraintsRef.current, {
           target: element,
           draggable: true,
           throttleDrag: 0,
@@ -425,8 +431,8 @@ const CategorySection = ({
       });
     };
 
-    const timeoutId = window.setTimeout(initializeMoveable, 80);
-    return () => { clearTimeout(timeoutId); destroyMoveables(); };
+    const timeoutId = window.setTimeout(() => { void initializeMoveable(); }, 80);
+    return () => { cancelled = true; clearTimeout(timeoutId); destroyMoveables(); };
   }, [localEnvelopes, navigate, onReorderGlobal]);
 
   if (initialEnvelopes.length === 0 && category.id === 'uncategorized') return null;
@@ -756,9 +762,13 @@ export const EnvelopeListView: React.FC = () => {
 
     <div className="pb-[calc(8rem+env(safe-area-inset-bottom))] px-4 max-w-4xl mx-auto space-y-4" style={isOnboardingActive ? undefined : { paddingTop: Math.max(0, headerHeight + 16) }}>
       {isOnboardingActive ? (
-        <NewUserOnboarding currentMonth={currentMonth} onComplete={handleOnboardingComplete} onSkip={handleOnboardingSkip} />
+        <Suspense fallback={null}>
+          <NewUserOnboarding currentMonth={currentMonth} onComplete={handleOnboardingComplete} onSkip={handleOnboardingSkip} />
+        </Suspense>
       ) : showCopyPrompt ? (
-        <CopyPreviousMonthPrompt currentMonth={currentMonth} onCopy={handleCopyPreviousMonth} />
+        <Suspense fallback={null}>
+          <CopyPreviousMonthPrompt currentMonth={currentMonth} onCopy={handleCopyPreviousMonth} />
+        </Suspense>
       ) : (
         <>
           <section id="tutorial-income-section" className="bg-white dark:bg-zinc-900 rounded-2xl p-3 shadow-sm border border-gray-100 dark:border-zinc-800">
@@ -811,41 +821,49 @@ export const EnvelopeListView: React.FC = () => {
           )}
         </>
       )}
-      <IncomeSourceModal isVisible={incomeModalVisible} onClose={handleCloseModal} mode={incomeModalMode} initialIncomeSource={selectedIncomeSource} />
-      <MoveToCategoryModal
-        isVisible={!!moveCategoryEnvelope}
-        onClose={() => setMoveCategoryEnvelope(null)}
-        categories={categories}
-        currentCategoryId={moveCategoryEnvelope?.categoryId || ''}
-        envelopeName={moveCategoryEnvelope?.name || ''}
-        onSelect={async (categoryId) => {
-          if (moveCategoryEnvelope) {
-            try {
-              // Get fresh envelope from store to avoid stale data
-              const fresh = envelopes.find(e => e.id === moveCategoryEnvelope.id);
-              if (!fresh) return;
-              const updated: Envelope = {
-                id: fresh.id,
-                name: fresh.name,
-                currentBalance: fresh.currentBalance,
-                lastUpdated: fresh.lastUpdated,
-                isActive: fresh.isActive,
-                orderIndex: fresh.orderIndex,
-                categoryId,
-              };
-              // Preserve optional fields only if they exist
-              if (fresh.userId) updated.userId = fresh.userId;
-              if (fresh.createdAt) updated.createdAt = fresh.createdAt;
-              if (fresh.isPiggybank !== undefined) updated.isPiggybank = fresh.isPiggybank;
-              if (fresh.piggybankConfig) updated.piggybankConfig = fresh.piggybankConfig;
-              await updateEnvelope(updated);
-              setMoveCategoryEnvelope(null);
-            } catch (err) {
-              console.error('Move category failed:', err);
-            }
-          }
-        }}
-      />
+      {incomeModalVisible && (
+        <Suspense fallback={null}>
+          <IncomeSourceModal isVisible={incomeModalVisible} onClose={handleCloseModal} mode={incomeModalMode} initialIncomeSource={selectedIncomeSource} />
+        </Suspense>
+      )}
+      {moveCategoryEnvelope && (
+        <Suspense fallback={null}>
+          <MoveToCategoryModal
+            isVisible={!!moveCategoryEnvelope}
+            onClose={() => setMoveCategoryEnvelope(null)}
+            categories={categories}
+            currentCategoryId={moveCategoryEnvelope?.categoryId || ''}
+            envelopeName={moveCategoryEnvelope?.name || ''}
+            onSelect={async (categoryId) => {
+              if (moveCategoryEnvelope) {
+                try {
+                  // Get fresh envelope from store to avoid stale data
+                  const fresh = envelopes.find(e => e.id === moveCategoryEnvelope.id);
+                  if (!fresh) return;
+                  const updated: Envelope = {
+                    id: fresh.id,
+                    name: fresh.name,
+                    currentBalance: fresh.currentBalance,
+                    lastUpdated: fresh.lastUpdated,
+                    isActive: fresh.isActive,
+                    orderIndex: fresh.orderIndex,
+                    categoryId,
+                  };
+                  // Preserve optional fields only if they exist
+                  if (fresh.userId) updated.userId = fresh.userId;
+                  if (fresh.createdAt) updated.createdAt = fresh.createdAt;
+                  if (fresh.isPiggybank !== undefined) updated.isPiggybank = fresh.isPiggybank;
+                  if (fresh.piggybankConfig) updated.piggybankConfig = fresh.piggybankConfig;
+                  await updateEnvelope(updated);
+                  setMoveCategoryEnvelope(null);
+                } catch (err) {
+                  console.error('Move category failed:', err);
+                }
+              }
+            }}
+          />
+        </Suspense>
+      )}
       </div>
     </div>
     </>
