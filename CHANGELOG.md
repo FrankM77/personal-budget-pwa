@@ -2,6 +2,11 @@
 
 All notable changes to Personal Budget PWA will be documented in this file.
 
+## [1.18.6] - 2026-12-19
+
+### ⚡ **PERFORMANCE — ASSET OPTIMIZATION**
+- **Compressed PWA Icon**: Reduced `public/icon-512.png` from `420.0 KB` to `58.7 KB` (`-86%`), shrinking total Service Worker precache size from `2,445 KiB` to `2,084 KiB`.
+
 ## [1.18.5] - 2026-12-19
 
 ### ⚡ **PERFORMANCE — INITIAL LOAD OPTIMIZATION**
