@@ -61,11 +61,12 @@ function sanitizePromptValue(value: string, maxLength: number): string {
 
 const vertexAI = new VertexAI({
   project: process.env.GCLOUD_PROJECT || 'your-project-id',
-  location: 'us-central1',
+  location: 'global',
+  apiEndpoint: 'aiplatform.googleapis.com',
 });
 
 const model = vertexAI.getGenerativeModel({
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.5-flash-lite',
 });
 
 /**
