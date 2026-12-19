@@ -109,14 +109,28 @@ function buildInitialIntent(): PendingSiriIntent | null {
 
 interface SiriStoreState {
   pendingIntent: PendingSiriIntent | null;
+  debugLog: string[];
   setPendingIntent: (intent: PendingSiriIntent) => void;
   captureIncomingIntent: () => void;
   clearPendingIntent: () => void;
+  addDebugEvent: (message: string) => void;
+  clearDebugLog: () => void;
 }
 
 export const useSiriStore = create<SiriStoreState>((set, get) => ({
   // Synchronously capture URL ?query= or localStorage handoff before any auth redirect or route transition runs
   pendingIntent: buildInitialIntent(),
+  debugLog: [],
+
+  addDebugEvent: (message) => {
+    const time = new Date().toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const entry = `[${time}] ${message}`;
+    set((state) => ({
+      debugLog: [...state.debugLog.slice(-14), entry],
+    }));
+  },
+
+  clearDebugLog: () => set({ debugLog: [] }),
 
   setPendingIntent: (intent) => {
     persistIntent(intent);

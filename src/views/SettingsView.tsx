@@ -4,6 +4,7 @@ import { Download, Upload, Trash2, CheckCircle, ChevronRight, AlertTriangle, Ref
 import { useBudgetStore } from '../stores/budgetStore';
 import { useAuthStore } from '../stores/authStore';
 import { useToastStore } from '../stores/toastStore';
+import { useSiriStore } from '../stores/siriStore';
 import StartFreshConfirmModal from '../components/modals/StartFreshConfirmModal';
 import LogViewer from '../components/ui/LogViewer';
 import logger from '../utils/enhancedLogger';
@@ -31,6 +32,7 @@ export const SettingsView: React.FC = () => {
   } = useBudgetStore();
 
   const { deleteAccount, currentUser, logout } = useAuthStore();
+  const siriDebugLog = useSiriStore((s) => s.debugLog);
   const { showToast } = useToastStore();
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [lastBackupDate, setLastBackupDate] = useState<string>(() => {
@@ -780,6 +782,22 @@ export const SettingsView: React.FC = () => {
                   Generate Siri Token
                 </button>
               )}
+
+              {/* Collapsible Siri Cold-Start Diagnostics */}
+              <details className="mt-3 pt-3 border-t border-gray-100 dark:border-zinc-800">
+                <summary className="text-xs text-gray-500 dark:text-zinc-400 cursor-pointer select-none">
+                  Siri Diagnostics ({siriDebugLog.length})
+                </summary>
+                <div className="mt-2 bg-gray-100 dark:bg-zinc-950 rounded-lg p-2 max-h-40 overflow-y-auto font-mono text-[11px] text-gray-700 dark:text-zinc-300 space-y-1">
+                  {siriDebugLog.length === 0 ? (
+                    <div className="text-gray-400 dark:text-zinc-500">No events recorded yet.</div>
+                  ) : (
+                    siriDebugLog.map((line, i) => (
+                      <div key={i} className="break-all">{line}</div>
+                    ))
+                  )}
+                </div>
+              </details>
             </div>
           </div>
         </section>

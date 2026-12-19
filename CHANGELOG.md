@@ -2,6 +2,11 @@
 
 All notable changes to Personal Budget PWA will be documented in this file.
 
+## [1.18.9] - 2026-12-19
+
+### 🐛 **BUG FIXES**
+- **Siri Cold-Start Retries, Multi-Device Safety & Diagnostics**: Added cold-start safety retries (`+1.2 s`, `+3.0 s`) and automatic `onSnapshot` reconnect on transient cold-start errors in `SiriQueryHandler`, deferred Firestore `siriQueries/{token}` deletion until Save so an open desktop tab cannot steal/delete a query before mobile boots, and added a collapsible **Siri Diagnostics** log in Settings → Siri Integration.
+
 ## [1.18.8] - 2026-12-19
 
 ### 🐛 **BUG FIXES**

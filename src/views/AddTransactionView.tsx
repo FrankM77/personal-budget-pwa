@@ -38,6 +38,7 @@ export const AddTransactionView: React.FC<AddTransactionViewProps> = ({
   const { parsedData, isParsing, siriQuery, clearParsedData, markQueryHydrated } = useSiriQuery();
   const isParsingStoredRef = useRef(false);
   const hydratedIntentIdRef = useRef<string | null>(null);
+  const pendingDocTokenRef = useRef<string | null>(null);
   const [isParsingIntent, setIsParsingIntent] = useState(false);
 
   // Form state
@@ -56,9 +57,13 @@ export const AddTransactionView: React.FC<AddTransactionViewProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   const isSubmittingRef = useRef(false);
 
-  // Clean up all pending Siri state (Zustand store, localStorage, URL param, Firestore doc)
-  // ONLY after AddTransactionView has actually hydrated the form.
+  // Clean up local pending Siri state (Zustand store, localStorage, URL param) after hydration,
+  // but keep pendingDocTokenRef so Firestore deletion only happens when the user saves (preventing
+  // an open PC browser tab from deleting the doc before a cold-starting mobile device reads it).
   const finalizePendingSiriIntent = (pendingDocToken?: string) => {
+    if (pendingDocToken) {
+      pendingDocTokenRef.current = pendingDocToken;
+    }
     clearPendingIntent();
 
     // Clean any ?query= param from window.location.search or hash
@@ -72,12 +77,15 @@ export const AddTransactionView: React.FC<AddTransactionViewProps> = ({
     } catch {
       // Ignore URL cleanup errors
     }
+  };
 
-    if (pendingDocToken) {
-      deleteDoc(doc(db, 'siriQueries', pendingDocToken)).catch(err =>
-        logger.error('🎙️ Siri: Failed to delete hydrated siriQueries doc:', err)
-      );
-    }
+  const deleteFirestoreSiriDoc = () => {
+    const token = pendingDocTokenRef.current;
+    if (!token) return;
+    pendingDocTokenRef.current = null;
+    deleteDoc(doc(db, 'siriQueries', token)).catch(err =>
+      logger.error('🎙️ Siri: Failed to delete saved siriQueries doc:', err)
+    );
   };
 
   const applyParsedSiriData = (data: any, queryText: string) => {
@@ -244,6 +252,9 @@ export const AddTransactionView: React.FC<AddTransactionViewProps> = ({
           }).catch(err => logger.error('Failed to create transaction:', err))
         )
       ).catch(err => logger.error('Failed to create transactions:', err));
+
+      // Delete the Firestore Siri intent doc now that the user actually saved the transaction
+      deleteFirestoreSiriDoc();
 
       // Navigate/close immediately - don't wait for Firebase
       if (onSaved) {
