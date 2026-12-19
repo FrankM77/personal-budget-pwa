@@ -2,6 +2,11 @@
 
 All notable changes to Personal Budget PWA will be documented in this file.
 
+## [1.18.11] - 2026-12-19
+
+### 🎙️ **SIRI PARSING IMPROVEMENTS**
+- **Prevent Payment-Method Collisions with Merchant History**: Updated the `parseTransaction` Gemini prompt to prioritize explicit category/purpose hints (e.g., `"health products"` → **Health Maintenance**) and never match merchant history against payment-method clauses (`"using apple"`, `"using Chase Amazon"`). Updated `SiriService` and `smartTransactionParser` fallback matching to exclude payment-method clauses as well, with a regression unit test.
+
 ## [1.18.10] - 2026-12-19
 
 ### 🐛 **BUG FIXES**

@@ -128,4 +128,36 @@ describe('smartTransactionParser & merchant history', () => {
     expect(parsed.description).toBe('birthday gift');
     expect(parsed.paymentMethodName).toBe('Chase');
   });
+
+  it('does not let payment method "using apple" collide with Apple -> Subscriptions merchant history', () => {
+    const envelopesWithHealth: Envelope[] = [
+      ...sampleEnvelopes,
+      {
+        id: 'env-subs',
+        name: 'Subscriptions',
+        currentBalance: 100,
+        lastUpdated: '2026-12-01T00:00:00.000Z',
+        isActive: true,
+        orderIndex: 3,
+      },
+      {
+        id: 'env-health',
+        name: 'Health Maintenance',
+        currentBalance: 100,
+        lastUpdated: '2026-12-01T00:00:00.000Z',
+        isActive: true,
+        orderIndex: 4,
+      },
+    ];
+    const historyWithApple = [{ merchant: 'Apple', envelope: 'Subscriptions' }];
+    const parsed = parseTransactionText(
+      'spent $23.45 on health products at Walgreens using apple',
+      envelopesWithHealth,
+      historyWithApple
+    );
+
+    expect(parsed.amount).toBe(23.45);
+    expect(parsed.envelope).toBe('Health Maintenance');
+    expect(parsed.envelopeId).toBe('env-health');
+  });
 });

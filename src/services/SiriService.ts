@@ -79,11 +79,10 @@ export async function parseWithAI(
       }
     }
 
-    // Fallback to merchant history if AI couldn't match an envelope
-    if (!envelopeId && merchantHistory.length > 0) {
-      const historyEnv =
-        (data.merchant ? matchEnvelopeFromHistory(data.merchant, merchantHistory, activeEnvelopes) : null) ||
-        matchEnvelopeFromHistory(text, merchantHistory, activeEnvelopes);
+    // Fallback to merchant history ONLY using the extracted merchant (never raw text containing
+    // payment method phrases like "using apple" or "using Chase Amazon")
+    if (!envelopeId && merchantHistory.length > 0 && data.merchant) {
+      const historyEnv = matchEnvelopeFromHistory(data.merchant, merchantHistory, activeEnvelopes);
       if (historyEnv) {
         envelopeId = historyEnv.id;
         envelopeName = historyEnv.name;

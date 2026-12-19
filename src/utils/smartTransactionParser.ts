@@ -200,9 +200,11 @@ export function parseTransactionText(
   const activeEnvelopes = envelopes.filter(e => e.isActive !== false);
   const inputLower = input.toLowerCase();
 
-  // 3a. Try explicit merchant history first (longest/most-specific merchant wins)
-  const historyMatch = matchEnvelopeFromHistory(remaining, merchantHistory, activeEnvelopes)
-    || matchEnvelopeFromHistory(input, merchantHistory, activeEnvelopes);
+  // 3a. Try explicit merchant history first (longest/most-specific merchant wins),
+  // stripping trailing payment-method clauses ("using apple", "with Chase Amazon") so
+  // payment methods never collide with merchants like "Apple" -> Subscriptions.
+  const textWithoutPayment = remaining.replace(/\b(?:using|with|via|on my)\s+[^,.;]+$/i, '').trim();
+  const historyMatch = matchEnvelopeFromHistory(textWithoutPayment, merchantHistory, activeEnvelopes);
 
   // 3b. Try direct / fuzzy envelope name match in input
   let bestEnvelopeMatch: { envelope: Envelope; score: number } | null = null;

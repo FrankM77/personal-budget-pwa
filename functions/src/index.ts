@@ -196,13 +196,15 @@ Input: "${sanitizedText}"
 Available budget envelopes: ${sanitizedEnvelopes.join(', ')}
 ${historySection}
 ENVELOPE MATCHING RULES:
-1. Check the user's past merchant → envelope history first. Prefer more specific matches over general ones (e.g., "Sam's Club Gas" or any mention of "gas"/"fuel" at a warehouse club should match "Gas", whereas "Sam's Club" without gas/fuel should match "Groceries").
-2. Use fuzzy matching and common synonyms for envelope names:
+1. If the user explicitly states a category, purpose, or item type (e.g. "on health products" → "Health Maintenance", "groceries" → "Groceries", "gas"/"fuel" → "Gas"), prioritize matching that envelope.
+2. Check the user's past merchant → envelope history ONLY against the extracted store/merchant name—NEVER against the payment method phrase after "using", "with", or "on my" (for example, "using apple" means Apple Card payment method, NOT merchant Apple → Subscriptions; "using Chase Amazon" is a payment method, NOT merchant Amazon). Prefer more specific merchant matches over general ones (e.g., "Sam's Club Gas" matches "Gas", whereas "Sam's Club" without gas/fuel matches "Groceries").
+3. Use fuzzy matching and common synonyms for envelope names:
    - "Grocery" or "Groceries" → "Groceries"
    - "Restaurant" or "Restaurants" → "Restaurants"
    - "Gas", "Fuel", "Gas Station" → "Gas"
+   - "Health", "Health products", "Pharmacy", "Medicine" → "Health Maintenance"
    - "Gym" → "Gym Membership"
-3. The returned "envelope" MUST exactly match one of the available budget envelopes above, or be null if no envelope fits well.
+4. The returned "envelope" MUST exactly match one of the available budget envelopes above, or be null if no envelope fits well.
 
 NOTE ("description") RULES:
 - Return null for "description" UNLESS the user explicitly states a specific item, purpose, or reason (e.g. "birthday cake", "oil change", "unused monthly refund").
