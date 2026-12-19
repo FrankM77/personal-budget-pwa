@@ -2,6 +2,12 @@
 
 All notable changes to Personal Budget PWA will be documented in this file.
 
+## [1.18.10] - 2026-12-19
+
+### 🐛 **BUG FIXES**
+- **Prevent Stale IndexedDB Cache from Deleting Fresh Siri Queries**: Ignored `snapshot.metadata.fromCache` in `SiriQueryHandler` and removed the `getDoc` cache fallback so a stale cached `siriQueries/{token}` doc on cold start can never trigger `deleteDoc()` and wipe out a newly written server query. Also cleaned up the Firestore doc when tapping **Cancel** in `AddTransactionView`.
+- **AI Parsing Model Upgrade**: Upgraded `parseTransaction` in `functions/src/index.ts` to `gemini-3.5-flash-lite` on Vertex AI's `global` endpoint (`aiplatform.googleapis.com`) after `gemini-2.0-flash-001` and `gemini-2.5-flash` retirement.
+
 ## [1.18.9] - 2026-12-19
 
 ### 🐛 **BUG FIXES**

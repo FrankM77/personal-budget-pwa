@@ -182,6 +182,7 @@ export const AddTransactionView: React.FC<AddTransactionViewProps> = ({
   }, [parsedData, siriPrefilled, appSettings?.paymentSources]);
 
   const handleClose = () => {
+    deleteFirestoreSiriDoc();
     clearPendingIntent();
     if (onClose) {
       onClose();

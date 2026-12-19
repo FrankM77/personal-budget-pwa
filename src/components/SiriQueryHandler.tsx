@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { doc, deleteDoc, getDoc, getDocFromServer, onSnapshot } from 'firebase/firestore';
+import { doc, deleteDoc, getDocFromServer, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useBudgetStore } from '../stores/budgetStore';
 import { useAuthStore } from '../stores/authStore';
@@ -139,18 +139,11 @@ export const SiriQueryHandler: React.FC = () => {
       }
     };
 
-    // 1. Direct server check (for cold starts & app resume — bypasses potentially empty local cache)
+    // 1. Direct server check (for cold starts & app resume — never trust local IndexedDB cache)
     const checkImmediately = async (label = 'check') => {
       if (isCancelled) return;
       try {
-        let snapshot;
-        try {
-          snapshot = await getDocFromServer(docRef);
-        } catch (serverErr) {
-          const msg = serverErr instanceof Error ? serverErr.message : String(serverErr);
-          logDebug(`${label}: server err (${msg.slice(0, 48)}), trying cache`);
-          snapshot = await getDoc(docRef);
-        }
+        const snapshot = await getDocFromServer(docRef);
         if (snapshot.exists()) {
           await processQueryData(snapshot.data(), label);
         } else {
@@ -171,6 +164,9 @@ export const SiriQueryHandler: React.FC = () => {
         docRef,
         async (snapshot) => {
           reconnectAttempts = 0;
+          // CRITICAL: Ignore local IndexedDB cache snapshots so a stale cached doc
+          // can never trigger deleteDoc() and wipe out a freshly-written server query!
+          if (snapshot.metadata.fromCache) return;
           if (!snapshot.exists()) return;
           await processQueryData(snapshot.data(), 'snapshot');
         },
