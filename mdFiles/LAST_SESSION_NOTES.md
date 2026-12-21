@@ -1,56 +1,62 @@
-# Last Session Notes — December 2, 2026
+# Last Session Notes — December 20, 2026
 
-**Key Achievement:** Full Project Audit & Security Lockdown + Transaction Bug Fixes + Convert Envelope to Piggybank + Siri Parsing Improvements  
-**App Version:** v1.18.4 (Tagged & Deployed — GitHub Pages + Firebase Cloud Function `parseTransaction`)  
-**Status:** ✅ All code, tests, CI, GitHub Pages PWA, Firestore Rules, and `parseTransaction(us-central1)` Cloud Function deployed. Now in a ~2-week real-world testing period.
-
----
-
-## 🚀 Accomplishments
-
-### 1. Security Lockdown, Sync/Offline Fixes & Codebase Modernization (v1.17.21)
-*   **Firebase Security Lockdown:** Removed unauthenticated admin Cloud Functions (`investigateUsers`, `safeCleanupUsers`) and legacy `functions/src/investigateUsers.js`, made `checkRateLimit` transactional, hardened `siriStoreQuery` / `parseTransaction`, and tightened `firestore.rules` (blocking `list`/`write` on `siriQueries` and all client access to `rateLimits`). Updated live Firestore Rules and verified Cloud Functions in Firebase Console.
-*   **Dec 1 "Budget Mismatch" Fix:** Added timezone-safe helpers (`parseLocalDateInput`, `getMonthKeyFromDateInput`, `getLocalDateInputValue`) in `src/utils/dateUtils.ts` and updated `TransactionModal` + `AddTransactionView` so `YYYY-MM-DD` dates parse at local noon instead of UTC midnight.
-*   **Modal Hang & Duplicate Save Fix:** Made `BudgetService.createTransaction` optimistic (non-blocking offline) and added synchronous `isSubmittingRef` + `isSaving` guards in `TransactionModal` and `AddTransactionView`.
-*   **Real-Time Sync & Store Integrity:** Fixed cross-device envelope sync, stuck `monthlyBudget` listener on month revisits, piggybank deletion resurrection, `pendingTransactionDeletions` leak, cross-envelope piggybank moves, `{ merge: true }` race conditions on new months, and complete logout state cleanup.
-*   **Bundle, Hygiene, Tests & CI:** Added Vite `manualChunks` (main bundle reduced from 1,334 kB → 707 kB), fixed PWA base/icon paths, tracked `src/firebase.ts`, added `firestore.indexes.json`, achieved 0 ESLint errors, added Vitest (`npm test`) and GitHub Actions CI (`.github/workflows/ci.yml`).
-
-### 2. New Feature: Convert Regular Envelope to Piggybank (v1.18.0 – v1.18.3)
-*   **v1.18.0 — Core Conversion Flow:** Added **"Convert to Piggybank"** inside `EnvelopeDetail`, extended `PiggybankModal` with `mode="convert"`, added `convertEnvelopeToPiggybank` store action, and introduced optional `piggybankConfig.startMonth` so users can choose between starting from the current month's balance (default) or rolling up all past history.
-*   **v1.18.1 — `startMonth` Enforcement & Edit Control:** Derived `txMonth = t.month || toMonthKey(t.date)` so legacy transactions without `t.month` are excluded before `startMonth`, filtered `EnvelopeDetail` Transaction History by `startMonth`, preserved `startMonth` in `updatePiggybankContribution`, and added a **Balance Start Month** control in Edit Piggybank.
-*   **v1.18.2 — Available to Budget Sync:** Updated `handleSavePiggybank` in `EnvelopeDetail` and `updatePiggybankContribution` so editing a piggybank's monthly contribution or pause toggle immediately syncs `allocations[currentMonth]` and recalculates **Available to Budget** on the main screen.
-*   **v1.18.3 — Auto-Deduplicate Hidden Allocation Transactions:** Consolidated automatic allocation transaction syncing into `syncAllocationTransaction` in `budgetStoreAllocations.ts` so saving any allocation automatically detects and hard-deletes duplicate hidden `'Budgeted'` / `'Piggybank Contribution'` transactions in the same month.
-
-### 3. Siri Query Parsing Improvements (v1.18.4)
-*   **No More Echoed Notes:** Updated `parseTransaction` Gemini prompt (`functions/src/index.ts`), `SiriService.ts`, and `smartTransactionParser.ts` so `description` (`Note`) stays blank unless a specific item/reason is stated.
-*   **Merchant-History Envelope Matching:** Added `buildMerchantEnvelopeHistory` & `matchEnvelopeFromHistory` to pass the user's top 50 `merchant → envelope` mappings from past transactions to Gemini and the local fallback parser, with specific disambiguation (e.g., `"Sam's Club"` → **Groceries** vs. `"Sam's Club Gas"` → **Gas**).
-*   **Backend Deployed:** Deployed `functions:parseTransaction(us-central1)` to Firebase (`personal-budget-pwa-5defb`) so live Gemini AI uses the new prompt and `merchantHistory`.
+**Key Achievement:** Initial-Load Optimization + Siri Cold-Start & Gemini 3.5 Flash-Lite Upgrade + Phase 1 & 2 Scaling Overhaul + Runtime Render Optimizations + Charts/Reports/Budget Breakdown Fixes  
+**App Version:** v1.18.18 (`b22e4c6` — Tagged & Deployed to GitHub Pages + Firebase Cloud Function `parseTransaction` + Firestore Indexes)  
+**Status:** ✅ All code, tests (`6 files, 30/30 passed`), lint (`0 errors`), build, GitHub Pages PWA, `firestore.indexes.json`, and `parseTransaction(us-central1)` Cloud Function deployed and verified live.
 
 ---
 
-## 🧪 Real-World Testing Window (Next ~2 Weeks)
-Items to monitor in day-to-day usage before the next dev session:
-*   **Transaction entry:** Verify Dec 1 / 1st-of-month dates no longer show `"Budget Mismatch"` and that the modal always closes promptly without duplicate transactions.
-*   **Piggybanks & conversions:** Verify converted envelopes (like **Subscriptions**) carry over cleanly into next month, keep `Balance Start Month` accurate, and keep **Available to Budget** in sync when editing contributions or pausing.
-*   **Siri Shortcuts:** Verify **Note** stays blank unless a specific item/reason is spoken, and check envelope auto-matching (e.g. `"Sam's Club"` vs. `"Sam's Club Gas"`).
+## 🚀 Accomplishments Since v1.18.4
+
+### 1. Initial-Load & Asset Optimization (v1.18.5 – v1.18.6)
+*   **Code-Splitting & Bundle Reduction:** Dynamically imported `moveable` and lazy-loaded secondary routes and conditional modals, cutting the main JS chunk from ~709 kB (`208 kB` gzip) to ~341 kB (`102 kB` gzip).
+*   **PWA Icon Compression:** Compressed `public/icon-512.png` to under 60 KB while keeping 512×512 PNG with transparency intact for Workbox precaching.
+
+### 2. Siri Cold-Start Reliability & Gemini AI Upgrade (v1.18.7 – v1.18.11)
+*   **Race-Free Cold-Start Intent Handling:** Replaced window custom events and `sessionStorage` with a `localStorage`-backed Zustand store (`src/stores/siriStore.ts`) so `App.tsx` reactively opens `AddTransactionView` once `isInitialized && isAuthenticated && pendingSiriIntent`.
+*   **Cache & Multi-Tab Hardening:** Ignored stale `snapshot.metadata.fromCache` snapshots in `SiriQueryHandler.tsx` so cached reads never delete fresh server docs, deferred `siriQueries` doc deletion until Save/Cancel, and added collapsible **Siri Diagnostics** in `SettingsView`.
+*   **Vertex AI Model Upgrade:** Upgraded `parseTransaction(us-central1)` in `functions/src/index.ts` from retired `gemini-2.0-flash-001` / `gemini-2.5-flash` to `gemini-3.5-flash-lite` on Vertex AI's `global` endpoint (`apiEndpoint: 'aiplatform.googleapis.com'`).
+*   **Payment-Method Disambiguation:** Prevented payment-method clauses (e.g., `"using apple"`, `"using Chase Amazon"`) from colliding with merchant history (`Apple → Subscriptions`) in `functions/src/index.ts`, `src/services/SiriService.ts`, and `src/utils/smartTransactionParser.ts`.
+
+### 3. Phase 1 & Phase 2 Scaling Fixes (v1.18.12)
+*   **Flat `O(1)` Cold-Start Reads Across Years of History:** Eliminated the `budgetStoreData.init()` piggybank month-by-month backfill loop and `missingDataMonths` cascade, and deduplicated cold-start reads against `envelopeStoreRealtime` `onSnapshot` listeners (36-month cold start dropped from ~3,784+ reads to **142 flat reads**, verified via `src/stores/__tests__/scalingBehavior.test.ts`).
+*   **Trimmed `localStorage` Persistence:** Excluded `transactions` and multi-month `incomeSources`/`allocations` from Zustand `persist` `partialize`, keeping `budget-storage` flat at **~11.8 KB** regardless of years of history (offline data lives in Firestore `persistentLocalCache` / IndexedDB).
+*   **Bounded Real-Time Listeners:** Capped active `transactionMonths` Firestore listeners to at most **2** months (LRU eviction on month switch, full cleanup on sign-out) and removed dead `TransactionService.subscribeToTransactions()`.
+*   **`O(T)` Indexed Lookups:** Added `WeakMap`-cached `getTransactionIndex()` (`src/utils/transactionIndex.ts`) replacing repeated `.filter()` scans in `EnvelopeListView`, `budgetStoreTransactions`, `useAnalyticsData`, and `SettingsView`.
+*   **Piggybank Checkpoints & Self-Heal:** Cold starts read `envelope.currentBalance` directly without scanning historical months; added a manual **Recalculate Balance** button in `EnvelopeDetail` and `fallbackOldTx`/`fallbackTx` support for paginated edits/deletes.
+*   **Firestore Index Deployed:** Added and deployed composite index `(envelopeId ASC, month ASC, date DESC)` in `firestore.indexes.json`.
+
+### 4. Transaction History Pagination, Server-Side Filters & Bounded Date Ranges (v1.18.13 – v1.18.15)
+*   **Cursor Pagination & Opt-In "Search All History":** Kept **All Time** browsing fast at `50` items/page with **Load More** and an explicit opt-in **"Search all history"** banner (never auto-fetching on keystroke and never persisting historical archives to `localStorage`).
+*   **Server-Side Filters & ISO Date Query Fix:** Pushed `envelopeId` and `startDate`/`endDate` filters down to `budgetService.getTransactionsPaginated()` using ISO-8601 string comparisons (matching how `createTransaction` stores `date`) and local-timezone date inputs (`getLocalDateInputValue`).
+*   **Full Bounded Date-Range Loading:** Selecting `7d`, `30d`, `90d`, or a custom `From`/`To` date range loads all matching transactions in a single query (up to a `1,000`-doc safety limit) without repeated **Load More** clicks, while unfiltered **All Time** and **Envelope-only** All Time stay paginated at `50`/page.
+
+### 5. Runtime Render Performance & Charts/Reports/Breakdown Fixes (v1.18.16 – v1.18.18)
+*   **Zero Unselectorized Zustand Subscriptions:** Converted all 40 unselectorized `useBudgetStore()`, `useToastStore()`, and `useAuthStore()` calls across hooks, views, and modals to targeted selectors / `useShallow`, eliminating store-wide and toast-triggered re-render cascades.
+*   **Cached `Intl` Formatters & Memoized Rows:** Hoisted `Intl.NumberFormat` and `Intl.DateTimeFormat` to module-level singletons in `formatters.ts` and `EnvelopeTransactionRow.tsx` (reused in `EnvelopeDetail.tsx`), and wrapped `EnvelopeTransactionRow` and `PiggybankListItem` in `React.memo`.
+*   **Lazy-Loaded `moveable` in `CategorySettingsView`:** Dynamically imported `moveable` (`246 kB`) after mount so Category Settings opens instantaneously.
+*   **Fixed Charts, Reports & Budget Breakdown (v1.18.18):**
+    *   `fetchMonthData(month)` now runs a one-shot `budgetService.getTransactionsByMonth()` in parallel with `getMonthData()` using concurrency-safe functional state updates; `AnalyticsView` fetches missing months in parallel batches of 4 with a `"Loading history…"` indicator.
+    *   `ExportModal` fetches missing months in the selected time frame on-demand into a local export array so multi-month CSV/PDF exports are complete.
+    *   `BudgetBreakdownView` uses `parseLocalDateInput(`${currentMonth}-01`)` so `"2026-12"` renders **`December 2026`** instead of shifting back to November via UTC midnight.
+
+### 6. Reusable Blueprint Skill Extracted
+*   Created global `pwa-blueprint` skill (moved to `~/.gemini/config/skills/pwa-blueprint` alongside `extract-project-skill`) capturing this repo's MVVM architecture, Firebase/Zustand patterns, Vite PWA setup, and lessons learned.
 
 ---
 
-## 🛠️ Technical Debt & Removals Documented
-*   **Removed dead/legacy files:** `functions/src/investigateUsers.js`, `functions/firebase-debug.log`, `src/stores/envelopeStoreConverters.ts`, `src/stores/envelopeStoreSettings.ts`, `src/stores/envelopeStoreTemplates.ts`, `src/services/DistributionTemplateService.ts` (and its no-op listener), `src/components/DebugOverlay.tsx`, and stray root file `tatus -b`.
-*   **Removed unused dependencies:** `dotenv`, `uuid`, `@types/uuid` from `package.json`.
+## 📋 Next Session Priorities
+1. **Quick UX Wins:**
+   *   Wire `onNeedRefresh()` in `src/main.tsx` for a subtle *"New version available — Tap to refresh"* PWA update toast.
+   *   Replace remaining native `prompt()` / `confirm()` dialogs in `src/views/EnvelopeDetail.tsx` with Zinc-styled in-app modals.
+2. **High-Impact Product Features:**
+   *   **Recurring Bills & Income Templates** (*"Due This Month"* / *"Mark as Paid"* one-tap flow).
+   *   **CSV Bank Import + Auto-Categorization** reusing `buildMerchantEnvelopeHistory()`.
+3. **Optional Phase 3 Maintenance:**
+   *   Pre-aggregated `monthlySummaries` for instant multi-year Analytics without fetching raw historical transactions.
+   *   Retire duplicate `src/services/MonthlyBudgetService.ts` and upgrade `firebase-functions` in `functions/`.
 
 ---
-
-## 📋 Next Session Planning
-*   **Startup Scalability — Piggybank Cold-Start Bottleneck (High Priority as History Grows):**
-    *   *Problem:* `init()` in `src/stores/budgetStoreData.ts` currently fetches **every month of transactions** back to the oldest piggybank's `createdAt` and discards non-piggybank transactions. As multi-year history grows, cold-start reads and load times will scale linearly.
-    *   *Phase 1 (Quick Win):* Query only piggybank transactions directly by `envelopeId` (using the existing `transactions: envelopeId ASC, date DESC` composite index in `firestore.indexes.json`) instead of scanning every calendar month.
-    *   *Phase 2 (Long-Term):* Implement `mdFiles/DENORMALIZATION_PLAN.md` (`cachedBalance` / monthly summaries) so startup reads stay constant `O(1)` regardless of years of transaction history.
-*   **Siri Cold-Start Fix (Hash-Based):** Move Siri Shortcut from `?query=` params to `#siri/...` hash fragments (iOS strips query params on cold starts).
-*   **Repo Cleanup (Optional):** Decide whether to prune stale `.claude/worktrees/` folders and unmerged branch `claude/blissful-lehmann`.
-
----
-**Verification Commands:** `npm test` (4 files, 19/19 passed) · `npm run lint` (0 errors) · `npm run build` (Passed)  
-**GitHub Tags:** `v1.17.21`, `v1.18.0`, `v1.18.1`, `v1.18.2`, `v1.18.3`, `v1.18.4`  
+**Verification Commands:** `npm test` (6 files, 30/30 passed) · `npm run lint` (0 errors) · `npm run build` (Passed)  
+**GitHub Tags:** `v1.18.5` – `v1.18.18`  
 **Production URL:** https://FrankM77.github.io/personal-budget-pwa/
