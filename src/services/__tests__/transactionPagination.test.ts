@@ -136,4 +136,21 @@ describe('getTransactionsPaginated server-side filters & opt-in search hygiene',
     // Confirm localStorage ('budget-storage') is untouched by paginated or opt-in history fetches
     expect(storageMap.get('budget-storage')).toBe(initialPersisted);
   });
+
+  it('loads full bounded date range in one query up to safety limit (1000) without requiring Load More', async () => {
+    const ninetyDayDocs = Array.from({ length: 185 }, (_, i) =>
+      makeMockDoc(`tx-90d-${i}`, `2026-10-${String((i % 28) + 1).padStart(2, '0')}T12:00:00.000Z`)
+    );
+    mockGetDocs.mockResolvedValueOnce({ docs: ninetyDayDocs });
+
+    const service = BudgetService.getInstance();
+    const page = await service.getTransactionsPaginated('user-1', 1000, null, {
+      startDate: '2026-09-21',
+      endDate: '2026-12-20',
+    });
+
+    expect(page.transactions).toHaveLength(185);
+    expect(page.hasMore).toBe(false);
+    expect(mockLimit).toHaveBeenCalledWith(1001);
+  });
 });

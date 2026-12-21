@@ -31,6 +31,7 @@ export const TransactionHistoryView: React.FC = () => {
 
   // Cursor-paginated "All Time" history kept in component-local state (never persisted to localStorage)
   const PAGE_SIZE = 50;
+  const DATE_RANGE_SAFETY_LIMIT = 1000;
   const [paginatedTransactions, setPaginatedTransactions] = useState<Transaction[]>([]);
   const [paginationCursor, setPaginationCursor] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
   const [hasMorePages, setHasMorePages] = useState(false);
@@ -83,9 +84,12 @@ export const TransactionHistoryView: React.FC = () => {
     setIsLoadingPage(true);
     try {
       const cursor = reset ? null : paginationCursor;
+      // Bounded date ranges (7d/30d/90d or custom From/To) load the full range in one query
+      // up to DATE_RANGE_SAFETY_LIMIT; unfiltered and envelope-only All Time stay at 50/page.
+      const effectivePageSize = isDateFilterActive ? DATE_RANGE_SAFETY_LIMIT : PAGE_SIZE;
       const page = await budgetService.getTransactionsPaginated(
         currentUser.id,
-        PAGE_SIZE,
+        effectivePageSize,
         cursor,
         activeServerFilters
       );
@@ -111,7 +115,7 @@ export const TransactionHistoryView: React.FC = () => {
         setIsLoadingPage(false);
       }
     }
-  }, [currentUser, paginationCursor, activeServerFilters, showToast]);
+  }, [currentUser, paginationCursor, activeServerFilters, isDateFilterActive, showToast]);
 
   // Explicit opt-in: fetch full history into component-local state ONLY when user taps "Search all history"
   const handleSearchAllHistory = useCallback(async () => {

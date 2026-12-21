@@ -2,6 +2,11 @@
 
 All notable changes to Personal Budget PWA will be documented in this file.
 
+## [1.18.15] - 2026-12-20
+
+### ⚡ **SEARCH & PAGINATION IMPROVEMENTS**
+- **Full Bounded Date-Range Loading**: In `TransactionHistoryView`, active date ranges (`7d`, `30d`, `90d`, and custom `From`/`To`) now load all matching transactions in a single query (up to a `1,000`-doc safety limit) without requiring repeated **Load More** clicks, while unfiltered **All Time** and **Envelope-only** All Time stay paginated at `50`/page.
+
 ## [1.18.14] - 2026-12-20
 
 ### 🐛 **BUG FIXES**
