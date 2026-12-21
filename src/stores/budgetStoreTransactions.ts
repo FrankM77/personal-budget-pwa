@@ -3,6 +3,7 @@ import { EnvelopeService } from '../services/EnvelopeService';
 import { useAuthStore } from './authStore';
 import { requireAuth } from '../utils/requireAuth';
 import { toMonthKey } from '../utils/dateUtils';
+import { getTransactionIndex, getEnvelopeMonthKey } from '../utils/transactionIndex';
 import logger from '../utils/logger';
 import type { Transaction } from '../models/types';
 import type { SliceParams } from './budgetStoreTypes';
@@ -79,14 +80,15 @@ export const createTransactionSlice = ({ set, get }: SliceParams) => {
         }
     },
 
-    updateTransaction: async (transaction: Transaction): Promise<void> => {
+    updateTransaction: async (transaction: Transaction, fallbackOldTx?: Transaction): Promise<void> => {
         try {
             set({ isLoading: true, error: null });
 
             const currentUser = requireAuth();
 
             // Capture old transaction before update to compute piggybank balance delta
-            const oldTx = get().transactions.find(tx => tx.id === transaction.id);
+            // (fallbackOldTx handles paginated historical transactions not held in the store)
+            const oldTx = get().transactions.find(tx => tx.id === transaction.id) ?? fallbackOldTx;
 
             // Ensure month is set
             const txDate = new Date(transaction.date);
@@ -130,14 +132,15 @@ export const createTransactionSlice = ({ set, get }: SliceParams) => {
         }
     },
 
-    deleteTransaction: async (transactionId: string): Promise<void> => {
+    deleteTransaction: async (transactionId: string, fallbackTx?: Transaction): Promise<void> => {
         try {
             set({ isLoading: true, error: null });
 
             const currentUser = requireAuth();
 
             // Capture transaction before removing it to update piggybank balance
-            const tx = get().transactions.find(t => t.id === transactionId);
+            // (fallbackTx handles paginated historical transactions not held in the store)
+            const tx = get().transactions.find(t => t.id === transactionId) ?? fallbackTx;
 
             // Track this deletion so real-time listener doesn't re-add it
             pendingTransactionDeletions.add(transactionId);
@@ -247,26 +250,32 @@ export const createTransactionSlice = ({ set, get }: SliceParams) => {
 
     fetchTransactionsForEnvelope: async (envelopeId: string) => {
         const state = get();
-        if (state.areAllTransactionsLoaded) return; // Already have all data
+        if (state.areAllTransactionsLoaded || state.loadedPiggybankIds?.includes(envelopeId)) return;
 
         try {
             const { currentUser } = useAuthStore.getState();
             if (!currentUser) return;
 
-            logger.log(`📥 Fetching transactions for envelope: ${envelopeId}`);
-            const envTransactions = await budgetService.getTransactionsByEnvelope(currentUser.id, envelopeId);
+            const envelope = state.envelopes.find(e => e.id === envelopeId);
+            const startMonth = envelope?.isPiggybank ? envelope.piggybankConfig?.startMonth : undefined;
+
+            logger.log(`📥 Fetching transactions for envelope: ${envelopeId}${startMonth ? ` (from ${startMonth})` : ''}`);
+            const envTransactions = await budgetService.getTransactionsByEnvelope(currentUser.id, envelopeId, startMonth);
             
             set(state => {
-                // Create a map of existing transactions for faster lookup
                 const existingTxMap = new Map(state.transactions.map(t => [t.id, t]));
-                
-                // Add/Update fetched transactions
                 envTransactions.forEach(t => {
                     existingTxMap.set(t.id, t);
                 });
-                
+
+                const loadedPiggybankIds = state.loadedPiggybankIds || [];
+                const nextLoadedPiggybankIds = loadedPiggybankIds.includes(envelopeId)
+                    ? loadedPiggybankIds
+                    : [...loadedPiggybankIds, envelopeId];
+
                 return {
-                    transactions: Array.from(existingTxMap.values())
+                    transactions: Array.from(existingTxMap.values()),
+                    loadedPiggybankIds: nextLoadedPiggybankIds,
                 };
             });
             
@@ -274,6 +283,49 @@ export const createTransactionSlice = ({ set, get }: SliceParams) => {
         } catch (error) {
             logger.error(`❌ Failed to fetch transactions for envelope ${envelopeId}:`, error);
         }
+    },
+
+    recalculatePiggybankBalance: async (envelopeId: string): Promise<number> => {
+        const currentUser = requireAuth();
+        const state = get();
+        const envelope = state.envelopes.find(e => e.id === envelopeId);
+        if (!envelope?.isPiggybank) return 0;
+
+        const startMonth = envelope.piggybankConfig?.startMonth;
+        const envTransactions = await budgetService.getTransactionsByEnvelope(currentUser.id, envelopeId, startMonth);
+
+        const filteredTxs = envTransactions.filter(t => {
+            const txMonth = t.month || toMonthKey(t.date);
+            if (startMonth && txMonth < startMonth) return false;
+            return true;
+        });
+
+        let totalIncome = 0;
+        let totalSpent = 0;
+        for (const t of filteredTxs) {
+            if (t.type === 'Income') totalIncome += t.amount || 0;
+            else if (t.type === 'Expense') totalSpent += t.amount || 0;
+        }
+        const computedBalance = Math.round((totalIncome - totalSpent) * 100) / 100;
+
+        set(s => {
+            const existingTxMap = new Map(s.transactions.map(t => [t.id, t]));
+            envTransactions.forEach(t => existingTxMap.set(t.id, t));
+            const loadedIds = s.loadedPiggybankIds || [];
+            return {
+                transactions: Array.from(existingTxMap.values()),
+                loadedPiggybankIds: loadedIds.includes(envelopeId) ? loadedIds : [...loadedIds, envelopeId],
+                envelopes: s.envelopes.map(e =>
+                    e.id === envelopeId
+                        ? { ...e, currentBalance: computedBalance, lastUpdated: new Date().toISOString() }
+                        : e
+                ),
+            };
+        });
+
+        await EnvelopeService.updateBalance(currentUser.id, envelopeId, computedBalance);
+        logger.log(`🐷 Recalculated piggybank ${envelopeId} balance: ${computedBalance}`);
+        return computedBalance;
     },
 
     fetchAllTransactions: async () => {
@@ -317,35 +369,44 @@ export const createTransactionSlice = ({ set, get }: SliceParams) => {
             return 0;
         }
 
-        // For Piggybanks: ALWAYS compute balance from transactions (single source of truth).
-        // All piggybank transactions are eager-loaded in fetchData so data is always available.
-        // When a month is provided, filter to transactions up to that month.
-        // When no month is provided, use all loaded transactions.
+        const txIndex = getTransactionIndex(state.transactions);
+
+        // For Piggybanks:
+        // - On cold start (when only currentMonth transactions are loaded), use the maintained
+        //   denormalized `envelope.currentBalance` checkpoint for O(1) zero-read boot.
+        // - Once full history is loaded in memory (or when viewing a historical month / startMonth === currentMonth),
+        //   compute cumulatively from indexed transactions.
         if (envelope.isPiggybank) {
             const startMonth = envelope.piggybankConfig?.startMonth || undefined;
-            const allPiggybankTxs = state.transactions.filter(t => t.envelopeId === envelopeId);
-            const txs = allPiggybankTxs.filter(t => {
+            const allPiggybankTxs = txIndex.byEnvelope.get(envelopeId) ?? [];
+
+            const hasPriorHistoryInMemory =
+                state.areAllTransactionsLoaded ||
+                (state.loadedPiggybankIds?.includes(envelopeId) ?? false) ||
+                startMonth === state.currentMonth ||
+                allPiggybankTxs.some(t => (t.month || toMonthKey(t.date)) < state.currentMonth);
+
+            if (!hasPriorHistoryInMemory && (!month || month === state.currentMonth) && typeof envelope.currentBalance === 'number') {
+                return envelope.currentBalance;
+            }
+
+            let totalIncome = 0;
+            let totalSpent = 0;
+            for (let i = 0; i < allPiggybankTxs.length; i++) {
+                const t = allPiggybankTxs[i];
                 const txMonth = t.month || toMonthKey(t.date);
-                if (startMonth && txMonth < startMonth) return false;
-                if (month && txMonth > month) return false;
-                return true;
-            });
+                if (startMonth && txMonth < startMonth) continue;
+                if (month && txMonth > month) continue;
+                if (t.type === 'Income') totalIncome += t.amount || 0;
+                else if (t.type === 'Expense') totalSpent += t.amount || 0;
+            }
 
-            const totalIncome = txs.filter(t => t.type === 'Income').reduce((acc, curr) => acc + (curr.amount || 0), 0);
-            const totalSpent = txs.filter(t => t.type === 'Expense').reduce((acc, curr) => acc + (curr.amount || 0), 0);
-            const balance = totalIncome - totalSpent;
-
-            return balance;
+            return totalIncome - totalSpent;
         }
 
         // For regular spending envelopes, calculate monthly balance if month is provided
         if (month) {
-            // Fix: If we're calculating balance for current month and transactions aren't loaded yet,
-            // trigger a fetch to ensure we have the "Budgeted" transactions. This fixes the issue where 
-            // balances show 0 on initial load because transactions (including automatic "Budgeted" 
-            // transactions) are lazy-loaded.
             if (month === state.currentMonth && !state.loadedTransactionMonths.includes(month)) {
-                // Schedule fetch outside render to avoid mutating Zustand state during render
                 queueMicrotask(() => {
                     const latest = get();
                     if (!latest.loadedTransactionMonths.includes(month) && !latest.areAllTransactionsLoaded) {
@@ -354,15 +415,15 @@ export const createTransactionSlice = ({ set, get }: SliceParams) => {
                 });
             }
 
-            const envelopeTransactions = state.transactions.filter(t => 
-                t.envelopeId === envelopeId && t.month === month
-            );
+            const envelopeTransactions = txIndex.byEnvelopeAndMonth.get(getEnvelopeMonthKey(envelopeId, month)) ?? [];
 
-            const expenses = envelopeTransactions.filter(t => t.type === 'Expense');
-            const incomes = envelopeTransactions.filter(t => t.type === 'Income');
-
-            const totalSpent = expenses.reduce((acc, curr) => acc + (curr.amount || 0), 0);
-            const totalIncome = incomes.reduce((acc, curr) => acc + (curr.amount || 0), 0);
+            let totalSpent = 0;
+            let totalIncome = 0;
+            for (let i = 0; i < envelopeTransactions.length; i++) {
+                const t = envelopeTransactions[i];
+                if (t.type === 'Expense') totalSpent += t.amount || 0;
+                else if (t.type === 'Income') totalIncome += t.amount || 0;
+            }
 
             return totalIncome - totalSpent;
         }

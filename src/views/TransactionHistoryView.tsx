@@ -1,9 +1,12 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Filter, Search, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion'; 
+import type { QueryDocumentSnapshot, DocumentData } from 'firebase/firestore';
 import { useBudgetStore } from '../stores/budgetStore';
+import { useAuthStore } from '../stores/authStore';
 import { useToastStore } from '../stores/toastStore'; 
+import { budgetService } from '../services/budgetService';
 import { SwipeableRow } from '../components/ui/SwipeableRow'; 
 import EnvelopeTransactionRow from '../components/EnvelopeTransactionRow';
 import TransactionModal from '../components/modals/TransactionModal';
@@ -20,11 +23,43 @@ export const TransactionHistoryView: React.FC = () => {
     deleteTransaction, 
     currentMonth, 
     appSettings,
-    fetchAllTransactions,
-    areAllTransactionsLoaded,
     isLoading 
   } = useBudgetStore(); 
+  const currentUser = useAuthStore((s) => s.currentUser);
   const { showToast } = useToastStore(); 
+
+  // Cursor-paginated "All Time" history kept in component-local state (never persisted to localStorage)
+  const PAGE_SIZE = 50;
+  const [paginatedTransactions, setPaginatedTransactions] = useState<Transaction[]>([]);
+  const [paginationCursor, setPaginationCursor] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const [hasMorePages, setHasMorePages] = useState(false);
+  const [isLoadingPage, setIsLoadingPage] = useState(false);
+  const [hasLoadedFirstPage, setHasLoadedFirstPage] = useState(false);
+
+  const loadTransactionPage = useCallback(async (reset = false) => {
+    if (!currentUser || isLoadingPage) return;
+    setIsLoadingPage(true);
+    try {
+      const cursor = reset ? null : paginationCursor;
+      const page = await budgetService.getTransactionsPaginated(currentUser.id, PAGE_SIZE, cursor);
+      setPaginatedTransactions((prev) => {
+        const merged = new Map<string, Transaction>();
+        if (!reset) {
+          prev.forEach((t) => merged.set(t.id, t));
+        }
+        page.transactions.forEach((t) => merged.set(t.id, t));
+        return Array.from(merged.values());
+      });
+      setPaginationCursor(page.lastDoc);
+      setHasMorePages(page.hasMore);
+      setHasLoadedFirstPage(true);
+    } catch (err) {
+      logger.error('Failed to load paginated transaction history:', err);
+      showToast('Failed to load transaction history', 'error');
+    } finally {
+      setIsLoadingPage(false);
+    }
+  }, [currentUser, isLoadingPage, paginationCursor, showToast]);
   
   // --- 1. Filter State (Matching Swift @State) ---
   const [showFilters, setShowFilters] = useState(false);
@@ -48,12 +83,21 @@ export const TransactionHistoryView: React.FC = () => {
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [editingSplitTransactions, setEditingSplitTransactions] = useState<Transaction[]>([]);
 
+  // Merge live store transactions into paginated history when viewing All Time
+  const sourceTransactions = useMemo(() => {
+    if (!showAllTime) return transactions;
+    const merged = new Map<string, Transaction>();
+    paginatedTransactions.forEach((t) => merged.set(t.id, t));
+    transactions.forEach((t) => merged.set(t.id, t));
+    return Array.from(merged.values());
+  }, [showAllTime, transactions, paginatedTransactions]);
+
   // Available YYYY-MM months derived from loaded transactions (for month filter dropdown)
   const availableMonths = useMemo(() => {
     const months = new Set<string>();
-    transactions.forEach(t => { if (t.month) months.add(t.month); });
+    sourceTransactions.forEach(t => { if (t.month) months.add(t.month); });
     return Array.from(months).sort().reverse();
-  }, [transactions]);
+  }, [sourceTransactions]);
 
   // Count of active filters (drives badge on Filter button)
   const activeFilterCount = useMemo(() => {
@@ -86,16 +130,16 @@ export const TransactionHistoryView: React.FC = () => {
   const filteredTransactions = useMemo(() => {
     if (import.meta.env.DEV) {
       logger.log('🔍 Filtering transactions:', {
-        totalTransactions: transactions.length,
+        totalTransactions: sourceTransactions.length,
         showAllTime,
         currentMonth
       });
     }
     
     // First filter by month if not showing all time
-    let filteredByMonth = transactions;
+    let filteredByMonth = sourceTransactions;
     if (!showAllTime) {
-      filteredByMonth = transactions.filter(t => t.month === currentMonth || !t.month);
+      filteredByMonth = sourceTransactions.filter(t => t.month === currentMonth || !t.month);
     }
     
     // Sanitize transactions - ensure dates are valid strings, convert if needed
@@ -179,7 +223,7 @@ export const TransactionHistoryView: React.FC = () => {
         return true;
       })
       .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-  }, [transactions, envelopes, searchText, selectedEnvelopeId, selectedType, selectedPaymentMethodId, startDate, endDate, showReconciledOnly, showAllTime, currentMonth, isDateFilterActive, selectedMonth]);
+  }, [sourceTransactions, envelopes, searchText, selectedEnvelopeId, selectedType, selectedPaymentMethodId, startDate, endDate, showReconciledOnly, showAllTime, currentMonth, isDateFilterActive, selectedMonth]);
 
   if (import.meta.env.DEV) {
     logger.log('✅ Final filtered transactions:', filteredTransactions.length);
@@ -292,18 +336,18 @@ export const TransactionHistoryView: React.FC = () => {
             const newValue = !showAllTime;
             setShowAllTime(newValue);
             if (!newValue) setSelectedMonth('all');
-            if (newValue && !areAllTransactionsLoaded) {
-              fetchAllTransactions();
+            if (newValue && !hasLoadedFirstPage) {
+              void loadTransactionPage(true);
             }
           }}
-          disabled={isLoading}
+          disabled={isLoading || isLoadingPage}
           className={`text-sm px-3 py-1 rounded-md transition-colors ${
             showAllTime 
               ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300' 
               : 'bg-gray-100 text-gray-800 dark:bg-zinc-800 dark:text-zinc-300'
-          } ${isLoading ? 'opacity-50 cursor-not-allowed' : ''}`}
+          } ${isLoading || isLoadingPage ? 'opacity-50 cursor-not-allowed' : ''}`}
         >
-          {isLoading ? 'Loading...' : (showAllTime ? 'All Time' : 'Current Month Only')}
+          {isLoading || isLoadingPage ? 'Loading...' : (showAllTime ? 'All Time' : 'Current Month Only')}
         </button>
       </div>
 
@@ -526,10 +570,12 @@ export const TransactionHistoryView: React.FC = () => {
                     <SwipeableRow 
                       disabled={primaryTx.isAutomatic}
                       onDelete={async () => {
-                        // Delete all transactions in the group
+                        // Delete all transactions in the group (pass fallbackTx for paginated piggybank balance sync)
                         const txsToRestore = row.splitTransactions.map(t => ({ ...t }));
+                        const deletedIds = new Set(row.splitTransactions.map(t => t.id));
+                        setPaginatedTransactions(prev => prev.filter(t => !deletedIds.has(t.id)));
                         for (const tx of row.splitTransactions) {
-                          if (tx.id) await deleteTransaction(tx.id);
+                          if (tx.id) await deleteTransaction(tx.id, tx);
                         }
                         showToast(
                           row.isSplitGroup ? 'Split transaction deleted' : 'Transaction deleted',
@@ -570,6 +616,20 @@ export const TransactionHistoryView: React.FC = () => {
             </AnimatePresence>
           )}
         </div>
+
+        {/* Cursor-paginated Load More button for All Time view */}
+        {showAllTime && hasMorePages && (
+          <div className="mt-4 flex justify-center">
+            <button
+              type="button"
+              onClick={() => void loadTransactionPage(false)}
+              disabled={isLoadingPage}
+              className="px-4 py-2 text-sm font-medium rounded-lg bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 text-blue-600 dark:text-blue-400 hover:bg-gray-50 dark:hover:bg-zinc-800 transition-colors disabled:opacity-50"
+            >
+              {isLoadingPage ? 'Loading more...' : 'Load More Transactions'}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* --- Edit Modal --- */}

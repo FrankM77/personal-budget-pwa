@@ -60,10 +60,6 @@ export const createDataSlice = ({ set, get }: SliceParams) => ({
         const state = get();
         
         try {
-            // Set loading state
-            logger.debug('[LOADING-DEBUG] Setting isLoading = true');
-            set({ isLoading: true, error: null });
-            
             const { currentUser } = useAuthStore.getState();
             
             if (!currentUser) {
@@ -71,17 +67,29 @@ export const createDataSlice = ({ set, get }: SliceParams) => ({
                 set({ isLoading: false });
                 return;
             }
+
+            // Deduplicate cold-start reads: if realtime onSnapshot listeners are already active,
+            // wait for their initial (cached or live) snapshots instead of firing redundant getDocs() calls.
+            const realtime = typeof window !== 'undefined' ? (window as any).__firebaseUnsubscribers : null;
+            if (realtime?.readyPromise) {
+                if (state.envelopes.length === 0) {
+                    set({ isLoading: true, error: null });
+                }
+                await Promise.race([
+                    realtime.readyPromise,
+                    new Promise<void>((resolve) => setTimeout(resolve, 10000)),
+                ]);
+                set({ isLoading: false, error: null });
+                logger.debug('[LOADING-DEBUG] BudgetStore.init() satisfied by realtime listeners', {
+                    elapsedMs: Date.now() - initStartTime,
+                });
+                return;
+            }
+
+            // Fallback path (non-realtime / test environments): fetch ONLY current-month data (flat O(1) with history).
+            logger.debug('[LOADING-DEBUG] Setting isLoading = true');
+            set({ isLoading: true, error: null });
             
-            logger.debug('[LOADING-DEBUG] Fetching data for user', { userId: currentUser.id, month: state.currentMonth });
-            
-            // Fetch data in parallel with timeout protection
-            // OPTIMIZATION: Real-time listeners will handle transactions once setup.
-            // We only need to fetch the core building blocks and the budget data for the current month.
-            logger.debug('[LOADING-DEBUG] Starting parallel fetch: envelopes, categories, monthData', {
-                elapsedMs: Date.now() - initStartTime
-            });
-            
-            // Helper to add timeout to promises
             const withTimeout = <T>(promise: Promise<T>, timeoutMs: number, name: string): Promise<T> => {
                 return Promise.race([
                     promise,
@@ -94,127 +102,29 @@ export const createDataSlice = ({ set, get }: SliceParams) => ({
                 ]);
             };
             
-            const [envelopes, categoriesResult, monthData] = await Promise.all([
-                withTimeout(
-                    budgetService.getEnvelopes(currentUser.id).then(result => {
-                        logger.log('🔍 Envelopes fetch completed:', result.length);
-                        return result;
+            const [envelopes, categoriesResult, monthData, currentMonthTransactions] = await Promise.all([
+                withTimeout(budgetService.getEnvelopes(currentUser.id), 10000, 'Envelopes')
+                    .catch(err => {
+                        logger.error('⚠️ Failed to load envelopes:', err);
+                        return [];
                     }),
-                    10000,
-                    'Envelopes'
-                ).catch(err => {
-                    logger.error('⚠️ Failed to load envelopes:', err);
-                    return []; // Fallback to empty array
-                }),
-                withTimeout(
-                    categoryService.getCategories(currentUser.id).then(result => {
-                        logger.log('🔍 Categories fetch completed:', result.length);
-                        return result;
+                withTimeout(categoryService.getCategories(currentUser.id), 10000, 'Categories')
+                    .catch(err => {
+                        logger.error('⚠️ Failed to load categories:', err);
+                        return [];
                     }),
-                    10000,
-                    'Categories'
-                ).catch(err => {
-                    logger.error('⚠️ Failed to load categories:', err);
-                    return []; // Fallback to empty array
-                }),
-                withTimeout(
-                    budgetService.getMonthData(currentUser.id, state.currentMonth).then(result => {
-                        logger.log('🔍 MonthData fetch completed');
-                        return result;
+                withTimeout(budgetService.getMonthData(currentUser.id, state.currentMonth), 10000, 'MonthData')
+                    .catch(err => {
+                        logger.error('⚠️ Failed to load month data:', err);
+                        return { incomeSources: [], allocations: [] };
                     }),
-                    10000,
-                    'MonthData'
-                ).catch(err => {
-                    logger.error('⚠️ Failed to load month data:', err);
-                    return { incomeSources: [], allocations: [] }; // Fallback to empty data
-                })
+                withTimeout(budgetService.getTransactionsByMonth(currentUser.id, state.currentMonth), 10000, 'CurrentMonthTransactions')
+                    .catch(err => {
+                        logger.error('⚠️ Failed to load current month transactions:', err);
+                        return [];
+                    }),
             ]);
-            
-            logger.debug('[LOADING-DEBUG] All parallel fetches completed', {
-                elapsedMs: Date.now() - initStartTime,
-                envelopesCount: envelopes.length,
-                categoriesCount: categoriesResult.length
-            });
 
-            // Ensure transactions for current month are loaded so envelope balances work correctly
-            // This fixes the issue where envelope balances show 0 on initial load
-            const currentMonths = [state.currentMonth];
-            
-            // Fetch current month transactions to ensure envelope balances work
-            logger.log(`📥 Fetching current month transactions for: ${state.currentMonth}`);
-            const currentMonthTransactions = await budgetService.getTransactionsByMonth(currentUser.id, state.currentMonth);
-            logger.log(`✅ Loaded ${currentMonthTransactions.length} transactions for ${state.currentMonth}`);
-
-            // Eager-load ALL piggybank transactions so balance is always computed from
-            // transactions (single source of truth). We fetch by month (which has a Firestore
-            // index) going back to the earliest piggybank creation date.
-            const piggybankEnvelopes = envelopes.filter(e => e.isPiggybank && e.isActive !== false);
-            let allPiggybankTransactions: import('../models/types').Transaction[] = [];
-            if (piggybankEnvelopes.length > 0) {
-                logger.log(`🐷 Eager-loading ALL transactions for ${piggybankEnvelopes.length} piggybank(s)`);
-
-                const piggybankEnvelopeIds = new Set(piggybankEnvelopes.map(pb => pb.id));
-
-                // Find earliest piggybank start/creation month
-                let earliestMonth = state.currentMonth;
-                for (const pb of piggybankEnvelopes) {
-                    if (pb.piggybankConfig?.startMonth) {
-                        if (pb.piggybankConfig.startMonth < earliestMonth) {
-                            earliestMonth = pb.piggybankConfig.startMonth;
-                        }
-                        continue;
-                    }
-                    if (pb.createdAt) {
-                        // Handle both ISO strings and Firestore Timestamp objects
-                        let createdMonth: string | null = null;
-                        if (typeof pb.createdAt === 'string') {
-                            createdMonth = pb.createdAt.substring(0, 7); // "YYYY-MM"
-                        } else if (typeof pb.createdAt === 'object' && 'toDate' in (pb.createdAt as any)) {
-                            const d = (pb.createdAt as any).toDate();
-                            createdMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-                        }
-                        if (createdMonth && createdMonth < earliestMonth) earliestMonth = createdMonth;
-                    }
-                }
-
-                // Build list of prior months from earliest to current (currentMonth was already fetched above)
-                const monthsToFetch: string[] = [];
-                let [curYear, curMon] = earliestMonth.split('-').map(Number);
-                const [endYear, endMon] = state.currentMonth.split('-').map(Number);
-                while (curYear < endYear || (curYear === endYear && curMon <= endMon)) {
-                    const m = `${curYear}-${String(curMon).padStart(2, '0')}`;
-                    if (m !== state.currentMonth) {
-                        monthsToFetch.push(m);
-                    }
-                    curMon++;
-                    if (curMon > 12) { curMon = 1; curYear++; }
-                }
-
-                logger.log(`🐷 Fetching ${monthsToFetch.length} prior month(s) of piggybank history (${earliestMonth} → ${state.currentMonth})`);
-
-                const txArrays = monthsToFetch.length > 0
-                    ? await Promise.all(
-                        monthsToFetch.map(month =>
-                            budgetService.getTransactionsByMonth(currentUser.id, month)
-                                .catch(err => {
-                                    logger.warn(`⚠️ Failed to fetch transactions for month ${month}:`, err);
-                                    return [] as import('../models/types').Transaction[];
-                                })
-                        )
-                    )
-                    : [];
-
-                // Filter to only piggybank transactions (include currentMonthTransactions too)
-                const allTxs = [...txArrays.flat(), ...currentMonthTransactions];
-                allPiggybankTransactions = allTxs.filter(t => piggybankEnvelopeIds.has(t.envelopeId));
-                logger.log(`✅ Eager-loaded ${allPiggybankTransactions.length} total piggybank transactions across ${monthsToFetch.length + 1} month(s)`);
-            }
-
-            // Merge current month + piggybank transactions, deduplicated by id
-            const txMap = new Map<string, import('../models/types').Transaction>();
-            [...currentMonthTransactions, ...allPiggybankTransactions].forEach(tx => txMap.set(tx.id, tx));
-            const mergedTransactions = Array.from(txMap.values());
-            
             // Deduplicate categories by ID
             let uniqueCategories = Array.from(new Map(categoriesResult.map(c => [c.id, c])).values());
 
@@ -235,15 +145,12 @@ export const createDataSlice = ({ set, get }: SliceParams) => ({
                 }
             }
 
-            // Update state with fetched data
-            logger.debug('[LOADING-DEBUG] Setting store state with fetched data, isLoading = false', {
-                elapsedMs: Date.now() - initStartTime
-            });
             set({
                 envelopes,
-                transactions: mergedTransactions, // Current month + all piggybank history for balance recompute
-                loadedTransactionMonths: currentMonths,
-                areAllTransactionsLoaded: false, 
+                transactions: currentMonthTransactions,
+                loadedTransactionMonths: [state.currentMonth],
+                loadedPiggybankIds: [],
+                areAllTransactionsLoaded: false,
                 categories: uniqueCategories,
                 incomeSources: {
                     ...state.incomeSources,
@@ -262,55 +169,6 @@ export const createDataSlice = ({ set, get }: SliceParams) => ({
                 envelopesCount: envelopes.length,
                 currentMonth: state.currentMonth
             });
-            
-            // 🔧 Auto-detect and fix lazy loading gaps
-            // Check for months that have persisted transactions but no budget data (income/allocations).
-            // This can happen when localStorage has stale transaction data from previous sessions.
-            const freshState = get();
-            const monthsWithTransactions = new Set(
-                freshState.transactions.map(t => t.month)
-            );
-            
-            const missingDataMonths = Array.from(monthsWithTransactions).filter((month): month is string => 
-                month !== undefined && 
-                month !== freshState.currentMonth && // Current month already fetched above
-                (!freshState.incomeSources[month] || !freshState.allocations[month])
-            );
-            
-            if (missingDataMonths.length > 0) {
-                logger.log(`🔧 Auto-fixing ${missingDataMonths.length} lazy loading gaps: ${missingDataMonths.join(', ')}`);
-                
-                // Fix missing month data sequentially to avoid overwhelming Firestore
-                for (const month of missingDataMonths) {
-                    try {
-                        await get().fetchMonthData(month);
-                        
-                        // Check if month data is still missing after fetch (Firestore had no data)
-                        const latestState = get();
-                        if (!latestState.incomeSources[month] || !latestState.allocations[month]) {
-                            logger.log(`🔧 Creating empty month data for ${month} (no budget data found in Firestore)`);
-                            
-                            // Create empty month data in the store
-                            set(state => ({
-                                incomeSources: {
-                                    ...state.incomeSources,
-                                    [month]: []
-                                },
-                                allocations: {
-                                    ...state.allocations,
-                                    [month]: []
-                                }
-                            }));
-                        }
-                        
-                        logger.log(`✅ Fixed lazy loading gap for ${month}`);
-                    } catch (error) {
-                        logger.error(`❌ Failed to fix lazy loading gap for ${month}:`, error);
-                    }
-                }
-            } else {
-                logger.log(`ℹ️ No lazy loading gaps detected for current month transactions`);
-            }
         } catch (error) {
             logger.error('[LOADING-DEBUG] BudgetStore.init() FAILED', {
                 error,
@@ -549,6 +407,7 @@ export const createDataSlice = ({ set, get }: SliceParams) => ({
                 incomeSources: {},
                 allocations: {},
                 loadedTransactionMonths: [],
+                loadedPiggybankIds: [],
                 areAllTransactionsLoaded: false,
                 isLoading: false,
                 error: null
@@ -608,6 +467,7 @@ export const createDataSlice = ({ set, get }: SliceParams) => ({
             incomeSources: {},
             allocations: {},
             loadedTransactionMonths: [],
+            loadedPiggybankIds: [],
             areAllTransactionsLoaded: false,
             currentMonth: new Date().toISOString().slice(0, 7),
             isOnboardingActive: false,

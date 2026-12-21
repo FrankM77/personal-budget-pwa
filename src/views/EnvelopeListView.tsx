@@ -11,6 +11,7 @@ import { LoadingScreen } from '../components/ui/LoadingScreen';
 // import logger from '../utils/logger';
 import { PiggybankListItem } from '../components/PiggybankListItem';
 import { useBudgetStore } from '../stores/budgetStore';
+import { getTransactionIndex, getEnvelopeMonthKey } from '../utils/transactionIndex';
 import { useNavigate } from 'react-router-dom';
 import type { IncomeSource, Envelope, Category, EnvelopeAllocation } from '../models/types';
 
@@ -81,13 +82,17 @@ const EnvelopeListItem = ({
     detect: LongPressEventType.Touch
   });
 
-  // Calculate percentage for progress bar (memoized to avoid recalculating on every render)
+  // Calculate percentage for progress bar via WeakMap-cached O(1) index lookup
   const percentage = useMemo(() => {
-    const envelopeTransactions = transactions.filter(t => 
-      t.envelopeId === env.id && t.month === currentMonth
-    );
-    const spent = envelopeTransactions.filter(t => t.type === 'Expense').reduce((acc, curr) => acc + (curr.amount || 0), 0);
-    const income = envelopeTransactions.filter(t => t.type === 'Income').reduce((acc, curr) => acc + (curr.amount || 0), 0);
+    const txIndex = getTransactionIndex(transactions);
+    const envelopeTransactions = txIndex.byEnvelopeAndMonth.get(getEnvelopeMonthKey(env.id, currentMonth)) ?? [];
+    let spent = 0;
+    let income = 0;
+    for (let i = 0; i < envelopeTransactions.length; i++) {
+      const t = envelopeTransactions[i];
+      if (t.type === 'Expense') spent += t.amount || 0;
+      else if (t.type === 'Income') income += t.amount || 0;
+    }
     return income > 0 ? Math.max(0, (spent / income) * 100) : 0;
   }, [transactions, env.id, currentMonth]);
 

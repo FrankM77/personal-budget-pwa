@@ -32,6 +32,7 @@ export const useBudgetStore = create<BudgetState>()(
         incomeSources: {},
         allocations: {},
         loadedTransactionMonths: [],
+        loadedPiggybankIds: [],
         areAllTransactionsLoaded: false,
         currentMonth: new Date().toISOString().slice(0, 7),
         isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
@@ -53,19 +54,24 @@ export const useBudgetStore = create<BudgetState>()(
       }),
       {
         name: 'budget-storage',
-        partialize: (state) => ({
-          // Exclude onboarding state from persistence - it's user-specific and stored separately
-          envelopes: state.envelopes,
-          transactions: state.transactions,
-          categories: state.categories,
-          appSettings: state.appSettings,
-          incomeSources: state.incomeSources,
-          allocations: state.allocations,
-          currentMonth: state.currentMonth,
-          isOnline: state.isOnline,
-          // isOnboardingActive: excluded (UI state only)
-          // isOnboardingCompleted: excluded (stored in localStorage separately per user)
-        }),
+        partialize: (state) => {
+          const activeMonth = state.currentMonth;
+          return {
+            // Keep localStorage flat O(E + C): never persist multi-month or full transactions arrays.
+            // Firestore persistentLocalCache (IndexedDB) holds offline transaction docs.
+            envelopes: state.envelopes,
+            categories: state.categories,
+            appSettings: state.appSettings,
+            currentMonth: activeMonth,
+            isOnline: state.isOnline,
+            incomeSources: activeMonth && state.incomeSources[activeMonth]
+              ? { [activeMonth]: state.incomeSources[activeMonth] }
+              : {},
+            allocations: activeMonth && state.allocations[activeMonth]
+              ? { [activeMonth]: state.allocations[activeMonth] }
+              : {},
+          };
+        },
       }
     )
   )

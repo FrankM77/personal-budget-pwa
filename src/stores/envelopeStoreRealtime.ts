@@ -55,8 +55,28 @@ const convertFirebaseCategory = (firebaseCat: any): Category => ({
   updatedAt: firebaseCat.updatedAt?.toDate?.() ? firebaseCat.updatedAt.toDate().toISOString() : firebaseCat.updatedAt,
 });
 
+const MAX_ACTIVE_TRANSACTION_MONTHS = 2;
+
+export const cleanupRealtimeSubscriptions = () => {
+  if (typeof window === 'undefined' || !(window as any).__firebaseUnsubscribers) return;
+
+  const unsubscribers = (window as any).__firebaseUnsubscribers;
+  if (unsubscribers.envelopes) unsubscribers.envelopes();
+
+  // Clean up all transaction month listeners
+  if (unsubscribers.transactionMonths) {
+    Object.values(unsubscribers.transactionMonths).forEach((unsub: any) => unsub());
+  }
+
+  if (unsubscribers.categories) unsubscribers.categories();
+  if (unsubscribers.settings) unsubscribers.settings();
+  if (unsubscribers.monthlyBudget) unsubscribers.monthlyBudget();
+  delete (window as any).__firebaseUnsubscribers;
+  logger.log('🧹 Cleaned up Firebase subscriptions');
+};
+
 // Setup real-time Firebase subscriptions for cross-tab/device sync
-const setupRealtimeSubscriptions = (budgetStore: any, userId: string) => {
+export const setupRealtimeSubscriptions = (budgetStore: any, userId: string) => {
   const setupStartTime = Date.now();
   
   // Prevent duplicate subscriptions
@@ -71,18 +91,76 @@ const setupRealtimeSubscriptions = (budgetStore: any, userId: string) => {
   const currentMonth = budgetStore.getState().currentMonth;
   logger.log('📅 Current month for subscriptions:', currentMonth);
 
+  // Track initial snapshot readiness so init() doesn't issue duplicate one-shot getDocs() calls
+  const readyFlags = {
+    envelopes: false,
+    categories: false,
+    monthlyBudget: false,
+    transactions: false,
+  };
+  let resolveReady: (() => void) | null = null;
+  let isReadyResolved = false;
+  const readyPromise = new Promise<void>((resolve) => {
+    resolveReady = resolve;
+  });
+
+  const markReady = (key: keyof typeof readyFlags) => {
+    readyFlags[key] = true;
+    if (
+      !isReadyResolved &&
+      readyFlags.envelopes &&
+      readyFlags.categories &&
+      readyFlags.monthlyBudget &&
+      readyFlags.transactions
+    ) {
+      isReadyResolved = true;
+      budgetStore.setState({ isLoading: false, error: null });
+      resolveReady?.();
+    }
+  };
+
   // Subscribe to envelopes
   const unsubscribeEnvelopes = EnvelopeService.subscribeToEnvelopes(userId, (firebaseEnvelopes) => {
     logger.log('🔄 Real-time sync: Envelopes updated', firebaseEnvelopes.length);
     const envelopes = firebaseEnvelopes.map(convertFirebaseEnvelope);
-    budgetStore.setState({ envelopes });
+    budgetStore.setState({ envelopes, isLoading: false });
+    markReady('envelopes');
   });
 
-  // Transaction unsubscribers map (managed per month)
+  // Bounded transaction unsubscribers map (LRU order; max MAX_ACTIVE_TRANSACTION_MONTHS open at once)
   const transactionUnsubscribers: Record<string, () => void> = {};
+  const subscribedMonthOrder: string[] = [];
 
-  const setupTransactionSubscription = (month: string) => {
-    if (transactionUnsubscribers[month]) return;
+  const evictOldTransactionListeners = (pinnedMonth?: string) => {
+    while (subscribedMonthOrder.length > MAX_ACTIVE_TRANSACTION_MONTHS) {
+      const oldestIdx = subscribedMonthOrder.findIndex((m) => m !== pinnedMonth);
+      if (oldestIdx === -1) break;
+      const [evictedMonth] = subscribedMonthOrder.splice(oldestIdx, 1);
+      const unsub = transactionUnsubscribers[evictedMonth];
+      if (unsub) {
+        unsub();
+        delete transactionUnsubscribers[evictedMonth];
+        logger.log(`🧹 Unsubscribed stale transaction listener for ${evictedMonth}`);
+      }
+    }
+  };
+
+  const setupTransactionSubscription = (month: string, pinnedMonth?: string) => {
+    if (!month) return;
+
+    // If already subscribed, bump recency
+    if (transactionUnsubscribers[month]) {
+      const idx = subscribedMonthOrder.indexOf(month);
+      if (idx !== -1) {
+        subscribedMonthOrder.splice(idx, 1);
+        subscribedMonthOrder.push(month);
+      }
+      evictOldTransactionListeners(pinnedMonth || month);
+      return;
+    }
+
+    subscribedMonthOrder.push(month);
+    evictOldTransactionListeners(pinnedMonth || month);
 
     transactionUnsubscribers[month] = TransactionService.subscribeToTransactionsByMonth(userId, month, (firebaseTransactions) => {
       logger.log(`🔄 Real-time sync: Transactions updated for ${month}`, firebaseTransactions.length);
@@ -111,20 +189,29 @@ const setupRealtimeSubscriptions = (budgetStore: any, userId: string) => {
         .forEach((tx: any) => mergedMap.set(tx.id, tx));
       const updatedTransactions = Array.from(mergedMap.values());
 
-      budgetStore.setState({ transactions: updatedTransactions });
+      const loadedMonths = currentState.loadedTransactionMonths || [];
+      const nextLoadedMonths = loadedMonths.includes(month)
+        ? loadedMonths
+        : [...loadedMonths, month];
+
+      budgetStore.setState({
+        transactions: updatedTransactions,
+        loadedTransactionMonths: nextLoadedMonths,
+        isLoading: false,
+      });
+
+      if (month === currentMonth) {
+        markReady('transactions');
+      }
     });
   };
 
-  // Initial subscription for current month and any already loaded months
-  const initialMonths = [
-    budgetStore.getState().currentMonth,
-    ...(budgetStore.getState().loadedTransactionMonths || [])
-  ];
-  
-  // Remove duplicates and subscribe
-  Array.from(new Set(initialMonths)).forEach(month => {
-    if (month) setupTransactionSubscription(month);
-  });
+  // Subscribe ONLY to currentMonth on cold start (bounded — never fan out over historical months)
+  if (currentMonth) {
+    setupTransactionSubscription(currentMonth, currentMonth);
+  } else {
+    markReady('transactions');
+  }
 
   // Subscribe to categories
   const categoryService = CategoryService.getInstance();
@@ -140,6 +227,7 @@ const setupRealtimeSubscriptions = (budgetStore: any, userId: string) => {
     }
     
     budgetStore.setState({ categories: uniqueCategories });
+    markReady('categories');
   });
 
   // Subscribe to app settings
@@ -181,6 +269,7 @@ const setupRealtimeSubscriptions = (budgetStore: any, userId: string) => {
           [currentMonth]: data.allocations
         }
       });
+      markReady('monthlyBudget');
   });
 
   // Store unsubscribe functions for cleanup if needed
@@ -190,7 +279,8 @@ const setupRealtimeSubscriptions = (budgetStore: any, userId: string) => {
     categories: unsubscribeCategories,
     settings: unsubscribeSettings,
     monthlyBudget: unsubscribeMonthlyBudget,
-    setupTransactionSubscription // Expose this so it can be called when loadedTransactionMonths changes
+    setupTransactionSubscription,
+    readyPromise,
   };
 
   logger.debug('[LOADING-DEBUG] Real-time subscriptions setup complete', {
@@ -229,8 +319,7 @@ export const setupEnvelopeStoreRealtime = (params: {
     setupRealtimeSubscriptions(useBudgetStore, getCurrentUserId());
   }
 
-  // Track subscribed months and active monthlyBudget month
-  let lastProcessedMonths: string[] = [];
+  // Track active subscribed month for both transactions and monthlyBudget
   let lastSubscribedCurrentMonth: string | null = useBudgetStore.getState().currentMonth || null;
 
   // Listen for authentication changes
@@ -243,67 +332,35 @@ export const setupEnvelopeStoreRealtime = (params: {
     } else if (!state.isAuthenticated && !state.isLoading) {
       // User has logged out, clear their data and unsubscribe
       logger.log('👋 User logged out, clearing data and unsubscribing');
-
-      // Clean up Firebase subscriptions
-      if ((window as any).__firebaseUnsubscribers) {
-        const unsubscribers = (window as any).__firebaseUnsubscribers;
-        if (unsubscribers.envelopes) unsubscribers.envelopes();
-        
-        // Clean up all transaction month listeners
-        if (unsubscribers.transactionMonths) {
-          Object.values(unsubscribers.transactionMonths).forEach((unsub: any) => unsub());
-        }
-
-        if (unsubscribers.categories) unsubscribers.categories();
-        if (unsubscribers.settings) unsubscribers.settings();
-        if (unsubscribers.monthlyBudget) unsubscribers.monthlyBudget();
-        delete (window as any).__firebaseUnsubscribers;
-        logger.log('🧹 Cleaned up Firebase subscriptions');
-      }
-
-      lastProcessedMonths = [];
+      cleanupRealtimeSubscriptions();
       lastSubscribedCurrentMonth = null;
       pendingTransactionDeletions.clear();
       useBudgetStore.getState().handleUserLogout();
     }
   });
 
-  // Listen for month changes and new lazy-loaded months
+  // Listen for currentMonth changes and swap bounded listeners
   useBudgetStore.subscribe((state) => {
-    // Check auth state from the auth store (not budget store which doesn't have isAuthenticated)
     const authState = useAuthStore.getState();
     if (!authState.isAuthenticated || !(window as any).__firebaseUnsubscribers) return;
 
     const unsubscribers = (window as any).__firebaseUnsubscribers;
 
-    const currentMonths = Array.from(new Set([
-      state.currentMonth,
-      ...(state.loadedTransactionMonths || [])
-    ])).filter(Boolean).sort();
-
-    // Subscribe to any newly loaded transaction months
-    const hasNewMonths = currentMonths.some(m => !lastProcessedMonths.includes(m));
-    if (hasNewMonths) {
-      const setupTxSub = unsubscribers.setupTransactionSubscription;
-      if (setupTxSub) {
-        currentMonths.forEach(month => {
-          if (!lastProcessedMonths.includes(month)) {
-            setupTxSub(month);
-          }
-        });
-      }
-      lastProcessedMonths = currentMonths;
-    }
-
-    // Always re-subscribe monthlyBudget whenever currentMonth changes (even when revisiting an earlier month)
+    // Whenever currentMonth changes, subscribe transactions (bounded to MAX_ACTIVE_TRANSACTION_MONTHS)
+    // and swap the monthlyBudget listener to the new month.
     if (state.currentMonth && state.currentMonth !== lastSubscribedCurrentMonth) {
       const userId = getCurrentUserId();
       const targetMonth = state.currentMonth;
       if (userId) {
+        lastSubscribedCurrentMonth = targetMonth;
+
+        if (unsubscribers.setupTransactionSubscription) {
+          unsubscribers.setupTransactionSubscription(targetMonth, targetMonth);
+        }
+
         if (unsubscribers.monthlyBudget) {
           unsubscribers.monthlyBudget();
         }
-        lastSubscribedCurrentMonth = targetMonth;
         unsubscribers.monthlyBudget = budgetService.subscribeToMonthlyBudget(userId, targetMonth, (data) => {
           logger.log(`🔄 Real-time sync: Monthly budget updated for ${targetMonth}`);
           const currentState = useBudgetStore.getState();

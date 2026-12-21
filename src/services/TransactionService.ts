@@ -21,32 +21,9 @@ import {
   
   export const TransactionService = {
 
-    // 1. OBSERVE (Equivalent to Combine/@Published)
-    // This function keeps the UI in sync with the Cloud automatically.
-    subscribeToTransactions: (
-      userId: string,
-      onUpdate: (transactions: Transaction[]) => void
-    ) => {
-      const q = query(
-        getCollectionRef(userId),
-        orderBy('date', 'desc')
-      );
-
-      // This listener stays alive and calls 'onUpdate' whenever DB changes
-      const unsubscribe = onSnapshot(q, (snapshot) => {
-        const transactions = snapshot.docs
-          .map(doc => fromFirestore({ id: doc.id, ...doc.data() }));
-
-        onUpdate(transactions);
-      });
-
-      // Return the unsubscribe function so we can clean up (like .cancellable in Swift)
-      return unsubscribe;
-    },
-
     /**
      * Subscribe to transactions for a specific month
-     * This is more efficient than subscribing to the entire collection
+     * Scoped by month to avoid unbounded full-collection listeners.
      */
     subscribeToTransactionsByMonth: (
       userId: string,

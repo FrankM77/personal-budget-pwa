@@ -11,6 +11,7 @@ export interface BudgetState {
   incomeSources: Record<string, IncomeSource[]>;
   allocations: Record<string, EnvelopeAllocation[]>;
   loadedTransactionMonths: string[]; // Track which months of transactions are loaded
+  loadedPiggybankIds: string[]; // Track which piggybank envelopes have full history loaded in memory
   areAllTransactionsLoaded: boolean; // Flag to indicate if full history is loaded
   
   // === CONTEXT ===
@@ -45,8 +46,8 @@ export interface BudgetState {
   reorderEnvelopes: (orderedIds: string[]) => Promise<void>;
   handleUserLogout: () => void;
   addTransaction: (transaction: Omit<Transaction, 'id' | 'userId'>) => Promise<void>;
-  updateTransaction: (transaction: Transaction) => Promise<void>;
-  deleteTransaction: (transactionId: string) => Promise<void>;
+  updateTransaction: (transaction: Transaction, fallbackOldTx?: Transaction) => Promise<void>;
+  deleteTransaction: (transactionId: string, fallbackTx?: Transaction) => Promise<void>;
   transferFunds: (fromEnvelopeId: string, toEnvelopeId: string, amount: number, note: string, date?: Date | string) => Promise<void>;
   fetchData: () => Promise<void>;
   verifyPiggybankBalances: () => Promise<void>;
@@ -74,6 +75,7 @@ export interface BudgetState {
   fetchMonthData: (month: string) => Promise<void>;
   fetchTransactionsForMonth: (month: string) => Promise<void>;
   fetchTransactionsForEnvelope: (envelopeId: string) => Promise<void>;
+  recalculatePiggybankBalance: (envelopeId: string) => Promise<number>;
   fetchAllTransactions: () => Promise<void>;
   removeEnvelopeFromMonth: (envelopeId: string, month: string) => Promise<void>;
   

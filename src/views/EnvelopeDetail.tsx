@@ -4,7 +4,7 @@ import { useBudgetStore } from '../stores/budgetStore';
 import { useToastStore } from '../stores/toastStore';
 import { toDate, toMonthKey } from '../utils/dateUtils';
 import type { Transaction, Envelope } from '../models/types';
-import { Trash, ArrowUpCircle, ArrowDownCircle, ArrowRightLeft, PiggyBank } from 'lucide-react';
+import { Trash, ArrowUpCircle, ArrowDownCircle, ArrowRightLeft, PiggyBank, RefreshCw } from 'lucide-react';
 import TransactionModal from '../components/modals/TransactionModal';
 import TransferModal from '../components/modals/TransferModal';
 import { PiggybankModal, type ConvertPiggybankPayload } from '../components/modals/PiggybankModal';
@@ -45,7 +45,8 @@ const EnvelopeDetail: React.FC = () => {
         updatePiggybankContribution,
         convertEnvelopeToPiggybank,
         updateEnvelope,
-        fetchTransactionsForEnvelope
+        fetchTransactionsForEnvelope,
+        recalculatePiggybankBalance
     } = useBudgetStore();
     const { showToast } = useToastStore();
 
@@ -57,6 +58,7 @@ const EnvelopeDetail: React.FC = () => {
     const [showingTransfer, setShowingTransfer] = useState(false);
     const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
     const [isPiggybankModalOpen, setIsPiggybankModalOpen] = useState(false);
+    const [isRecalculating, setIsRecalculating] = useState(false);
     
     // Budget Editing State
     const [isEditingBudget, setIsEditingBudget] = useState(false);
@@ -359,7 +361,32 @@ const EnvelopeDetail: React.FC = () => {
             {/* --- List Section 1: Balance Details (Rule #1: HStack/VStack -> Flexbox) --- */}
             <section className="mt-4 bg-white dark:bg-zinc-900 rounded-lg p-4 shadow-lg mb-4 border border-gray-100 dark:border-zinc-800">
                 <div className="flex justify-between items-center mb-2">
-                    <span className="text-lg font-headline text-gray-900 dark:text-white">Current Balance</span>
+                    <div className="flex items-center gap-2">
+                        <span className="text-lg font-headline text-gray-900 dark:text-white">Current Balance</span>
+                        {currentEnvelope.isPiggybank && (
+                            <button
+                                type="button"
+                                disabled={isRecalculating}
+                                onClick={async () => {
+                                    if (!currentEnvelope.id || isRecalculating) return;
+                                    setIsRecalculating(true);
+                                    try {
+                                        const recomputed = await recalculatePiggybankBalance(currentEnvelope.id);
+                                        showToast(`Balance recalculated: ${formatCurrency(recomputed)}`, 'success');
+                                    } catch (err) {
+                                        logger.error('Failed to recalculate piggybank balance:', err);
+                                        showToast('Failed to recalculate balance', 'error');
+                                    } finally {
+                                        setIsRecalculating(false);
+                                    }
+                                }}
+                                title="Recalculate piggybank balance from Firestore history"
+                                className="p-1 rounded-full text-gray-400 hover:text-blue-500 hover:bg-gray-100 dark:hover:bg-zinc-800 transition-colors disabled:opacity-50"
+                            >
+                                <RefreshCw size={14} className={isRecalculating ? 'animate-spin' : ''} />
+                            </button>
+                        )}
+                    </div>
                     {(() => {
                       const balance = getEnvelopeBalance(currentEnvelope.id!, currentMonth);
                       return (

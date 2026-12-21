@@ -1,4 +1,5 @@
-import { collection, query, where, orderBy, getDocs, doc, setDoc, updateDoc, deleteDoc, Timestamp, writeBatch, onSnapshot, arrayUnion, getDoc, deleteField } from 'firebase/firestore';
+import { collection, query, where, orderBy, limit, startAfter, getDocs, doc, setDoc, updateDoc, deleteDoc, Timestamp, writeBatch, onSnapshot, arrayUnion, getDoc, deleteField } from 'firebase/firestore';
+import type { QueryDocumentSnapshot, DocumentData } from 'firebase/firestore';
 import type { Unsubscribe } from 'firebase/firestore';
 import { db } from '../firebase';
 import type { Envelope, Transaction, IncomeSource, EnvelopeAllocation } from '../models/types';
@@ -271,31 +272,72 @@ export class BudgetService {
   }
 
   /**
-   * Fetch all transactions for a specific envelope
-   * @param userId - User ID
-   * @param envelopeId - Envelope ID
-   * @returns Promise<Transaction[]>
+   * Cursor-paginated transaction history fetch for "All Time" views without loading the entire collection.
    */
-  async getTransactionsByEnvelope(userId: string, envelopeId: string): Promise<Transaction[]> {
+  async getTransactionsPaginated(
+    userId: string,
+    pageSize = 50,
+    lastDocCursor?: QueryDocumentSnapshot<DocumentData> | null
+  ): Promise<{
+    transactions: Transaction[];
+    lastDoc: QueryDocumentSnapshot<DocumentData> | null;
+    hasMore: boolean;
+  }> {
     try {
-      logger.log(`📊 BudgetService.getTransactionsByEnvelope: Fetching for user ${userId}, envelope ${envelopeId}`);
+      const collectionRef = collection(db, 'users', userId, 'transactions');
+      const constraints = [
+        orderBy('date', 'desc'),
+        ...(lastDocCursor ? [startAfter(lastDocCursor)] : []),
+        limit(pageSize + 1),
+      ];
+      const q = query(collectionRef, ...constraints);
+      const snapshot = await getDocs(q);
+
+      const hasMore = snapshot.docs.length > pageSize;
+      const pageDocs = hasMore ? snapshot.docs.slice(0, pageSize) : snapshot.docs;
+      const transactions = pageDocs.map((d) => fromFirestore({ id: d.id, ...d.data() } as any));
+      const lastDoc = pageDocs.length > 0 ? pageDocs[pageDocs.length - 1] : null;
+
+      return { transactions, lastDoc, hasMore };
+    } catch (error) {
+      logger.warn(`❌ BudgetService.getTransactionsPaginated failed: ${error}`);
+      throw new Error(`Failed to fetch paginated transactions: ${error instanceof Error ? error.message : 'Unknown error'}`);
+    }
+  }
+
+  /**
+   * Fetch transactions for a specific envelope (optionally scoped from startMonth onward)
+   */
+  async getTransactionsByEnvelope(
+    userId: string,
+    envelopeId: string,
+    startMonth?: string
+  ): Promise<Transaction[]> {
+    try {
+      logger.log(`📊 BudgetService.getTransactionsByEnvelope: Fetching for user ${userId}, envelope ${envelopeId}${startMonth ? ` >= ${startMonth}` : ''}`);
       
       const collectionRef = collection(db, 'users', userId, 'transactions');
-      // Fix: Removed orderBy('date', 'desc') to avoid requiring a composite index.
-      // Sorting is handled client-side below.
-      const q = query(
-        collectionRef, 
-        where('envelopeId', '==', envelopeId)
-      );
+      const q = startMonth
+        ? query(
+            collectionRef,
+            where('envelopeId', '==', envelopeId),
+            where('month', '>=', startMonth),
+            orderBy('month', 'asc'),
+            orderBy('date', 'desc')
+          )
+        : query(
+            collectionRef,
+            where('envelopeId', '==', envelopeId)
+          );
       
       const snapshot = await getDocs(q);
       
       const transactions = snapshot.docs
-        .map(doc => {
-          const firebaseTx = { id: doc.id, ...doc.data() } as any;
+        .map(d => {
+          const firebaseTx = { id: d.id, ...d.data() } as any;
           return fromFirestore(firebaseTx);
         })
-        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()); // Sort by date descending client-side
+        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
       
       logger.log(`📋 Fetched ${transactions.length} transactions for envelope ${envelopeId}`);
       return transactions;
@@ -303,6 +345,41 @@ export class BudgetService {
       logger.warn(`❌ BudgetService.getTransactionsByEnvelope failed: ${error}`);
       throw new Error(`Failed to fetch transactions for envelope ${envelopeId}: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
+  }
+
+  /**
+   * Fetch transactions for a set of envelope IDs using Firestore `in` queries chunked to max 30 IDs.
+   */
+  async getTransactionsByEnvelopes(
+    userId: string,
+    envelopeIds: string[],
+    startMonth?: string
+  ): Promise<Transaction[]> {
+    if (envelopeIds.length === 0) return [];
+    const collectionRef = collection(db, 'users', userId, 'transactions');
+    const CHUNK_SIZE = 30;
+    const chunks: string[][] = [];
+    for (let i = 0; i < envelopeIds.length; i += CHUNK_SIZE) {
+      chunks.push(envelopeIds.slice(i, i + CHUNK_SIZE));
+    }
+
+    const results = await Promise.all(
+      chunks.map(async (chunk) => {
+        const q = startMonth
+          ? query(
+              collectionRef,
+              where('envelopeId', 'in', chunk),
+              where('month', '>=', startMonth)
+            )
+          : query(collectionRef, where('envelopeId', 'in', chunk));
+        const snapshot = await getDocs(q);
+        return snapshot.docs.map((d) => fromFirestore({ id: d.id, ...d.data() } as any));
+      })
+    );
+
+    return results
+      .flat()
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
   }
 
   /**

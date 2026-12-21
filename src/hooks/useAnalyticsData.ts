@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { useBudgetStore } from '../stores/budgetStore';
+import { getTransactionIndex } from '../utils/transactionIndex';
 import enhancedLogger from '../utils/enhancedLogger';
 import type { Category, IncomeSource } from '../models/types';
 
@@ -170,12 +171,18 @@ export function useAnalyticsData(timeFrame: TimeFrame) {
     return ids;
   }, [categories]);
 
-  // Filter transactions to selected months & expense type only (for spending)
+  // Filter transactions to selected months & expense type only via O(1) month index
   const expenseTransactions = useMemo(() => {
-    const monthSet = new Set(months);
-    return transactions.filter(
-      (t) => t.type === 'Expense' && t.month && monthSet.has(t.month)
-    );
+    const txIndex = getTransactionIndex(transactions);
+    const result = [];
+    for (const m of months) {
+      const monthTxs = txIndex.byMonth.get(m);
+      if (!monthTxs) continue;
+      for (const t of monthTxs) {
+        if (t.type === 'Expense') result.push(t);
+      }
+    }
+    return result;
   }, [transactions, months]);
 
   // ─── 1. Spending Totals (Donut) ───
@@ -292,12 +299,13 @@ export function useAnalyticsData(timeFrame: TimeFrame) {
 
   // ─── 4. Savings (100% stacked bar) ───
   const savingsData = useMemo((): { data: SavingsItem[] } => {
+    const txIndex = getTransactionIndex(transactions);
     const data: SavingsItem[] = months.map((m) => {
       // Total income for the month
       const sources: IncomeSource[] = incomeSources[m] || [];
       const totalIncome = sources.reduce((s, src) => s + src.amount, 0);
 
-      const monthTransactions = transactions.filter((t) => t.month === m);
+      const monthTransactions = txIndex.byMonth.get(m) ?? [];
 
       // Savings category spending (expense transactions in categories tied to piggybanks)
       const savingsCategoryTransactions = monthTransactions

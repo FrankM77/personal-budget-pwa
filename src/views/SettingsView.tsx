@@ -5,6 +5,7 @@ import { useBudgetStore } from '../stores/budgetStore';
 import { useAuthStore } from '../stores/authStore';
 import { useToastStore } from '../stores/toastStore';
 import { useSiriStore } from '../stores/siriStore';
+import { getTransactionIndex } from '../utils/transactionIndex';
 import StartFreshConfirmModal from '../components/modals/StartFreshConfirmModal';
 import LogViewer from '../components/ui/LogViewer';
 import logger from '../utils/enhancedLogger';
@@ -33,6 +34,15 @@ export const SettingsView: React.FC = () => {
 
   const { deleteAccount, currentUser, logout } = useAuthStore();
   const siriDebugLog = useSiriStore((s) => s.debugLog);
+
+  const currentMonthTxStats = useMemo(() => {
+    const monthTxs = getTransactionIndex(transactions).byMonth.get(currentMonth) ?? [];
+    let totalAmount = 0;
+    for (let i = 0; i < monthTxs.length; i++) {
+      totalAmount += monthTxs[i].amount || 0;
+    }
+    return { count: monthTxs.length, totalAmount };
+  }, [transactions, currentMonth]);
   const { showToast } = useToastStore();
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [lastBackupDate, setLastBackupDate] = useState<string>(() => {
@@ -867,8 +877,8 @@ export const SettingsView: React.FC = () => {
           totalIncome={(incomeSources[currentMonth] || []).reduce((sum, s) => sum + s.amount, 0)} 
           allocationCount={(allocations[currentMonth] || []).filter(a => envelopes.some((env: any) => env.id === a.envelopeId)).length} 
           totalAllocated={(allocations[currentMonth] || []).filter(a => envelopes.some((env: any) => env.id === a.envelopeId)).reduce((sum, a) => sum + a.budgetedAmount, 0)}
-          transactionCount={transactions.filter(t => t.month === currentMonth).length}
-          totalTransactionAmount={transactions.filter(t => t.month === currentMonth).reduce((sum, t) => sum + t.amount, 0)}
+          transactionCount={currentMonthTxStats.count}
+          totalTransactionAmount={currentMonthTxStats.totalAmount}
         />
 
         {/* Delete Account Dialog */}

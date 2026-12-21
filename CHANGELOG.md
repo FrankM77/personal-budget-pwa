@@ -2,6 +2,16 @@
 
 All notable changes to Personal Budget PWA will be documented in this file.
 
+## [1.18.12] - 2026-12-20
+
+### ⚡ **PERFORMANCE & SCALING (PHASES 1 & 2)**
+- **Flat `O(1)` Cold-Start Reads Across Years of History**: Eliminated the `budgetStoreData.init()` piggybank month-by-month backfill loop and `missingDataMonths` cascade, and deduplicated cold-start reads against `envelopeStoreRealtime` `onSnapshot` listeners (36-month cold start drops from ~3,784+ reads to 142 flat reads).
+- **Trimmed `localStorage` Persistence**: Removed `transactions` and multi-month `incomeSources`/`allocations` from Zustand `persist` `partialize` (keeping `budget-storage` ~11.6 KB flat while relying on Firestore `persistentLocalCache`/IndexedDB for offline transactions).
+- **Bounded Real-Time Listeners**: Capped active `transactionMonths` Firestore listeners to at most 2 months (LRU eviction on month switch) and removed dead full-collection `TransactionService.subscribeToTransactions()`.
+- **`O(T)` Indexed Lookups**: Added `WeakMap`-cached `getTransactionIndex()` (`src/utils/transactionIndex.ts`) replacing per-row/per-month `transactions.filter(...)` scans across `EnvelopeListView`, `budgetStoreTransactions`, `useAnalyticsData`, and `SettingsView`.
+- **Piggybank Checkpoint & Self-Heal**: Cold starts use the maintained `envelope.currentBalance` checkpoint without historical reads; added a manual **Recalculate Balance** button in `EnvelopeDetail` and `fallbackOldTx`/`fallbackTx` support for paginated edits/deletes.
+- **Paginated "All Time" History & Index**: Added cursor-paginated `getTransactionsPaginated` (`limit(50)` + **Load More**) in `TransactionHistoryView` (kept out of `localStorage`) and added `(envelopeId ASC, month ASC, date DESC)` to `firestore.indexes.json`.
+
 ## [1.18.11] - 2026-12-19
 
 ### 🎙️ **SIRI PARSING IMPROVEMENTS**

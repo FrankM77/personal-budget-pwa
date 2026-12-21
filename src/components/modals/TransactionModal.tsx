@@ -209,7 +209,7 @@ const TransactionModal: React.FC<Props> = ({ isVisible, onClose, mode, currentEn
             });
           }
         } else {
-          // Normal single envelope update
+          // Normal single envelope update (pass initialTransaction as fallbackOldTx for paginated history edits)
           await updateTransaction({
             ...initialTransaction,
             amount: numAmount,
@@ -219,7 +219,7 @@ const TransactionModal: React.FC<Props> = ({ isVisible, onClose, mode, currentEn
             month: selectedMonthStr,
             envelopeId: (selectedEnvelope || currentEnvelope).id!,
             paymentMethod: selectedPaymentMethod || undefined
-          });
+          }, initialTransaction);
         }
       }
       logger.log('[MODAL-DEBUG] Transaction saved successfully, calling onClose()', {
