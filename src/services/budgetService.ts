@@ -300,17 +300,19 @@ export class BudgetService {
         constraints.push(where('envelopeId', '==', filters.envelopeId));
       }
 
+      // Transactions are stored with ISO-8601 string `date` fields in Firestore,
+      // so range queries must compare against ISO strings (not Firestore Timestamp objects).
       if (filters?.startDate) {
         const [y, m, d] = filters.startDate.split('-').map(Number);
         if (y && m && d) {
-          constraints.push(where('date', '>=', Timestamp.fromDate(new Date(y, m - 1, d, 0, 0, 0, 0))));
+          constraints.push(where('date', '>=', new Date(y, m - 1, d, 0, 0, 0, 0).toISOString()));
         }
       }
 
       if (filters?.endDate) {
         const [y, m, d] = filters.endDate.split('-').map(Number);
         if (y && m && d) {
-          constraints.push(where('date', '<=', Timestamp.fromDate(new Date(y, m - 1, d, 23, 59, 59, 999))));
+          constraints.push(where('date', '<=', new Date(y, m - 1, d, 23, 59, 59, 999).toISOString()));
         }
       }
 

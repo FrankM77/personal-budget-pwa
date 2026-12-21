@@ -7,6 +7,7 @@ import { useBudgetStore } from '../stores/budgetStore';
 import { useAuthStore } from '../stores/authStore';
 import { useToastStore } from '../stores/toastStore'; 
 import { budgetService, type TransactionPaginationFilters } from '../services/budgetService';
+import { getLocalDateInputValue } from '../utils/dateUtils';
 import { SwipeableRow } from '../components/ui/SwipeableRow'; 
 import EnvelopeTransactionRow from '../components/EnvelopeTransactionRow';
 import TransactionModal from '../components/modals/TransactionModal';
@@ -48,13 +49,13 @@ export const TransactionHistoryView: React.FC = () => {
   const [showAllTime, setShowAllTime] = useState(false);
   const [selectedPaymentMethodId, setSelectedPaymentMethodId] = useState<string>('all');
   const [isDateFilterActive, setIsDateFilterActive] = useState(false);
-  // Default Dates: Start = 1 month ago, End = Today
+  // Default Dates: Start = 1 month ago, End = Today (local timezone)
   const [startDate, setStartDate] = useState(() => {
     const d = new Date();
     d.setMonth(d.getMonth() - 1);
-    return d.toISOString().split('T')[0];
+    return getLocalDateInputValue(d);
   });
-  const [endDate, setEndDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [endDate, setEndDate] = useState(() => getLocalDateInputValue());
 
   const activeServerFilters = useMemo<TransactionPaginationFilters>(() => {
     const filters: TransactionPaginationFilters = {};
@@ -196,8 +197,8 @@ export const TransactionHistoryView: React.FC = () => {
     setIsDateFilterActive(false);
     const d = new Date();
     d.setMonth(d.getMonth() - 1);
-    setStartDate(d.toISOString().split('T')[0]);
-    setEndDate(new Date().toISOString().split('T')[0]);
+    setStartDate(getLocalDateInputValue(d));
+    setEndDate(getLocalDateInputValue());
   };
 
   // --- 3. The Filter Logic (Matching Swift Computed Property) ---
@@ -271,11 +272,11 @@ export const TransactionHistoryView: React.FC = () => {
           return false;
         }
 
-        // 5. Date Range (Inclusive)
+        // 5. Date Range (Inclusive, local date)
         if (!t.date || typeof t.date !== 'string') {
           return false; // Skip transactions with invalid dates
         }
-        const tDate = t.date.split('T')[0];
+        const tDate = getLocalDateInputValue(t.date);
         
         // Only filter by date if enabled by user
         if (isDateFilterActive) { 
@@ -558,7 +559,13 @@ export const TransactionHistoryView: React.FC = () => {
               <div className="flex items-center gap-2">
                  <label className="text-xs text-gray-600 dark:text-zinc-400">Enable</label>
                  <button
-                    onClick={() => setIsDateFilterActive(!isDateFilterActive)}
+                    onClick={() => {
+                      const next = !isDateFilterActive;
+                      setIsDateFilterActive(next);
+                      if (next && (!startDate.startsWith(currentMonth) || !endDate.startsWith(currentMonth))) {
+                        setShowAllTime(true);
+                      }
+                    }}
                     className={`w-9 h-5 rounded-full transition-colors relative ${
                       isDateFilterActive ? 'bg-blue-500' : 'bg-gray-300 dark:bg-zinc-700'
                     }`}
@@ -582,9 +589,14 @@ export const TransactionHistoryView: React.FC = () => {
                     const end = new Date();
                     const start = new Date();
                     start.setDate(start.getDate() - days);
-                    setStartDate(start.toISOString().split('T')[0]);
-                    setEndDate(end.toISOString().split('T')[0]);
+                    const startStr = getLocalDateInputValue(start);
+                    const endStr = getLocalDateInputValue(end);
+                    setStartDate(startStr);
+                    setEndDate(endStr);
                     setIsDateFilterActive(true);
+                    if (!startStr.startsWith(currentMonth) || !endStr.startsWith(currentMonth)) {
+                      setShowAllTime(true);
+                    }
                   }}
                   className="px-3 py-1 text-xs font-medium rounded-md bg-gray-100 dark:bg-zinc-800 text-gray-700 dark:text-zinc-300 hover:bg-blue-100 dark:hover:bg-blue-900/30 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
                 >

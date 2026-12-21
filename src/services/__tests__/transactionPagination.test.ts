@@ -108,8 +108,8 @@ describe('getTransactionsPaginated server-side filters & opt-in search hygiene',
     expect(page.hasMore).toBe(false);
     expect(mockStartAfter).not.toHaveBeenCalled(); // Cursor reset to null
     expect(mockWhere).toHaveBeenCalledWith('envelopeId', '==', 'env-groceries');
-    expect(mockWhere).toHaveBeenCalledWith('date', '>=', expect.anything());
-    expect(mockWhere).toHaveBeenCalledWith('date', '<=', expect.anything());
+    expect(mockWhere).toHaveBeenCalledWith('date', '>=', expect.stringMatching(/^2026-06-01T/));
+    expect(mockWhere).toHaveBeenCalledWith('date', '<=', expect.stringMatching(/^2026-0[67]-/));
     expect(mockOrderBy).toHaveBeenCalledWith('date', 'desc');
     expect(mockLimit).toHaveBeenCalledWith(51);
   });

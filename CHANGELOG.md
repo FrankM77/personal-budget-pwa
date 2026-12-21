@@ -2,6 +2,11 @@
 
 All notable changes to Personal Budget PWA will be documented in this file.
 
+## [1.18.14] - 2026-12-20
+
+### 🐛 **BUG FIXES**
+- **Date Range & 7d/30d/90d Filters in Transaction History**: Fixed `getTransactionsPaginated` querying Firestore `date` with `Timestamp` objects instead of ISO-8601 strings (matching how transactions are stored), switched preset/default dates to local timezone (`getLocalDateInputValue`), and auto-enabled **All Time** mode when a date range or preset spans outside the current month.
+
 ## [1.18.13] - 2026-12-20
 
 ### ⚡ **SEARCH & PAGINATION IMPROVEMENTS**
