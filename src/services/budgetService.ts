@@ -1,5 +1,11 @@
 import { collection, query, where, orderBy, limit, startAfter, getDocs, doc, setDoc, updateDoc, deleteDoc, Timestamp, writeBatch, onSnapshot, arrayUnion, getDoc, deleteField } from 'firebase/firestore';
-import type { QueryDocumentSnapshot, DocumentData } from 'firebase/firestore';
+import type { QueryDocumentSnapshot, DocumentData, QueryConstraint } from 'firebase/firestore';
+
+export interface TransactionPaginationFilters {
+  envelopeId?: string;
+  startDate?: string; // YYYY-MM-DD (inclusive local start of day)
+  endDate?: string;   // YYYY-MM-DD (inclusive local end of day)
+}
 import type { Unsubscribe } from 'firebase/firestore';
 import { db } from '../firebase';
 import type { Envelope, Transaction, IncomeSource, EnvelopeAllocation } from '../models/types';
@@ -272,12 +278,15 @@ export class BudgetService {
   }
 
   /**
-   * Cursor-paginated transaction history fetch for "All Time" views without loading the entire collection.
+   * Cursor-paginated transaction history fetch for "All Time" views with optional
+   * server-side envelope and date-range filters.
+   * Uses existing Firestore indexes: single-field `date` and composite `(envelopeId ASC, date DESC)`.
    */
   async getTransactionsPaginated(
     userId: string,
     pageSize = 50,
-    lastDocCursor?: QueryDocumentSnapshot<DocumentData> | null
+    lastDocCursor?: QueryDocumentSnapshot<DocumentData> | null,
+    filters?: TransactionPaginationFilters
   ): Promise<{
     transactions: Transaction[];
     lastDoc: QueryDocumentSnapshot<DocumentData> | null;
@@ -285,11 +294,32 @@ export class BudgetService {
   }> {
     try {
       const collectionRef = collection(db, 'users', userId, 'transactions');
-      const constraints = [
-        orderBy('date', 'desc'),
-        ...(lastDocCursor ? [startAfter(lastDocCursor)] : []),
-        limit(pageSize + 1),
-      ];
+      const constraints: QueryConstraint[] = [];
+
+      if (filters?.envelopeId && filters.envelopeId !== 'all') {
+        constraints.push(where('envelopeId', '==', filters.envelopeId));
+      }
+
+      if (filters?.startDate) {
+        const [y, m, d] = filters.startDate.split('-').map(Number);
+        if (y && m && d) {
+          constraints.push(where('date', '>=', Timestamp.fromDate(new Date(y, m - 1, d, 0, 0, 0, 0))));
+        }
+      }
+
+      if (filters?.endDate) {
+        const [y, m, d] = filters.endDate.split('-').map(Number);
+        if (y && m && d) {
+          constraints.push(where('date', '<=', Timestamp.fromDate(new Date(y, m - 1, d, 23, 59, 59, 999))));
+        }
+      }
+
+      constraints.push(orderBy('date', 'desc'));
+      if (lastDocCursor) {
+        constraints.push(startAfter(lastDocCursor));
+      }
+      constraints.push(limit(pageSize + 1));
+
       const q = query(collectionRef, ...constraints);
       const snapshot = await getDocs(q);
 

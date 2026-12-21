@@ -2,6 +2,13 @@
 
 All notable changes to Personal Budget PWA will be documented in this file.
 
+## [1.18.13] - 2026-12-20
+
+### ⚡ **SEARCH & PAGINATION IMPROVEMENTS**
+- **Strict 50-Item "All Time" Pagination**: Fixed `TransactionHistoryView` so **All Time** mode renders strictly the 50-item cursor-paginated pages (no bleed-in from in-memory piggybank history) and discards the local archive buffer when switching back to a single month or leaving the view.
+- **Server-Side Structured Filters**: Extended `budgetService.getTransactionsPaginated()` to push `envelopeId` and `startDate`/`endDate` filters directly to Firestore (reusing the existing `(envelopeId ASC, date DESC)` composite index) and reset the cursor on filter changes.
+- **Opt-In "Search All History"**: Free-text search filters loaded pages immediately without auto-fetching on keystroke, displaying an inline **"Search all history"** action that loads remaining history into component-local memory only (never `localStorage`).
+
 ## [1.18.12] - 2026-12-20
 
 ### ⚡ **PERFORMANCE & SCALING (PHASES 1 & 2)**

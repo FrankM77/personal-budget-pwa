@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Filter, Search, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion'; 
@@ -6,7 +6,7 @@ import type { QueryDocumentSnapshot, DocumentData } from 'firebase/firestore';
 import { useBudgetStore } from '../stores/budgetStore';
 import { useAuthStore } from '../stores/authStore';
 import { useToastStore } from '../stores/toastStore'; 
-import { budgetService } from '../services/budgetService';
+import { budgetService, type TransactionPaginationFilters } from '../services/budgetService';
 import { SwipeableRow } from '../components/ui/SwipeableRow'; 
 import EnvelopeTransactionRow from '../components/EnvelopeTransactionRow';
 import TransactionModal from '../components/modals/TransactionModal';
@@ -34,33 +34,10 @@ export const TransactionHistoryView: React.FC = () => {
   const [paginationCursor, setPaginationCursor] = useState<QueryDocumentSnapshot<DocumentData> | null>(null);
   const [hasMorePages, setHasMorePages] = useState(false);
   const [isLoadingPage, setIsLoadingPage] = useState(false);
-  const [hasLoadedFirstPage, setHasLoadedFirstPage] = useState(false);
+  const [isSearchingAllHistory, setIsSearchingAllHistory] = useState(false);
+  const [isFullHistoryLoaded, setIsFullHistoryLoaded] = useState(false);
+  const activeQueryIdRef = useRef(0);
 
-  const loadTransactionPage = useCallback(async (reset = false) => {
-    if (!currentUser || isLoadingPage) return;
-    setIsLoadingPage(true);
-    try {
-      const cursor = reset ? null : paginationCursor;
-      const page = await budgetService.getTransactionsPaginated(currentUser.id, PAGE_SIZE, cursor);
-      setPaginatedTransactions((prev) => {
-        const merged = new Map<string, Transaction>();
-        if (!reset) {
-          prev.forEach((t) => merged.set(t.id, t));
-        }
-        page.transactions.forEach((t) => merged.set(t.id, t));
-        return Array.from(merged.values());
-      });
-      setPaginationCursor(page.lastDoc);
-      setHasMorePages(page.hasMore);
-      setHasLoadedFirstPage(true);
-    } catch (err) {
-      logger.error('Failed to load paginated transaction history:', err);
-      showToast('Failed to load transaction history', 'error');
-    } finally {
-      setIsLoadingPage(false);
-    }
-  }, [currentUser, isLoadingPage, paginationCursor, showToast]);
-  
   // --- 1. Filter State (Matching Swift @State) ---
   const [showFilters, setShowFilters] = useState(false);
   const [searchText, setSearchText] = useState('');
@@ -79,17 +56,114 @@ export const TransactionHistoryView: React.FC = () => {
   });
   const [endDate, setEndDate] = useState(() => new Date().toISOString().split('T')[0]);
 
+  const activeServerFilters = useMemo<TransactionPaginationFilters>(() => {
+    const filters: TransactionPaginationFilters = {};
+    if (selectedEnvelopeId !== 'all') filters.envelopeId = selectedEnvelopeId;
+    if (isDateFilterActive) {
+      if (startDate) filters.startDate = startDate;
+      if (endDate) filters.endDate = endDate;
+    }
+    return filters;
+  }, [selectedEnvelopeId, isDateFilterActive, startDate, endDate]);
+
+  const clearPaginatedBuffer = useCallback(() => {
+    activeQueryIdRef.current += 1;
+    setPaginatedTransactions([]);
+    setPaginationCursor(null);
+    setHasMorePages(false);
+    setIsFullHistoryLoaded(false);
+    setIsLoadingPage(false);
+    setIsSearchingAllHistory(false);
+  }, []);
+
+  const loadTransactionPage = useCallback(async (reset = false) => {
+    if (!currentUser) return;
+    const queryId = ++activeQueryIdRef.current;
+    setIsLoadingPage(true);
+    try {
+      const cursor = reset ? null : paginationCursor;
+      const page = await budgetService.getTransactionsPaginated(
+        currentUser.id,
+        PAGE_SIZE,
+        cursor,
+        activeServerFilters
+      );
+      if (queryId !== activeQueryIdRef.current) return; // Stale response after filter/mode switch
+
+      setPaginatedTransactions((prev) => {
+        const merged = new Map<string, Transaction>();
+        if (!reset) {
+          prev.forEach((t) => merged.set(t.id, t));
+        }
+        page.transactions.forEach((t) => merged.set(t.id, t));
+        return Array.from(merged.values());
+      });
+      setPaginationCursor(page.lastDoc);
+      setHasMorePages(page.hasMore);
+      if (reset) setIsFullHistoryLoaded(false);
+    } catch (err) {
+      if (queryId !== activeQueryIdRef.current) return;
+      logger.error('Failed to load paginated transaction history:', err);
+      showToast('Failed to load transaction history', 'error');
+    } finally {
+      if (queryId === activeQueryIdRef.current) {
+        setIsLoadingPage(false);
+      }
+    }
+  }, [currentUser, paginationCursor, activeServerFilters, showToast]);
+
+  // Explicit opt-in: fetch full history into component-local state ONLY when user taps "Search all history"
+  const handleSearchAllHistory = useCallback(async () => {
+    if (!currentUser || isSearchingAllHistory || isFullHistoryLoaded) return;
+    const queryId = ++activeQueryIdRef.current;
+    setIsSearchingAllHistory(true);
+    try {
+      const allTxs = await budgetService.getTransactions(currentUser.id);
+      if (queryId !== activeQueryIdRef.current) return;
+      setPaginatedTransactions(allTxs);
+      setPaginationCursor(null);
+      setHasMorePages(false);
+      setIsFullHistoryLoaded(true);
+    } catch (err) {
+      if (queryId !== activeQueryIdRef.current) return;
+      logger.error('Failed to load full transaction history for search:', err);
+      showToast('Failed to load full history', 'error');
+    } finally {
+      if (queryId === activeQueryIdRef.current) {
+        setIsSearchingAllHistory(false);
+      }
+    }
+  }, [currentUser, isSearchingAllHistory, isFullHistoryLoaded, showToast]);
+
+  // Re-query page 1 from Firestore whenever All Time is enabled or server-side filters change
+  useEffect(() => {
+    if (!showAllTime) {
+      clearPaginatedBuffer();
+      return;
+    }
+    void loadTransactionPage(true);
+    // Intentionally exclude loadTransactionPage (cursor changes on Load More should not re-reset page 1)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showAllTime, activeServerFilters, currentUser?.id]);
+
+  // Discard in-flight/local archive state on unmount
+  useEffect(() => {
+    return () => {
+      activeQueryIdRef.current += 1;
+    };
+  }, []);
+
   // --- 2. Editing State ---
   const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
   const [editingSplitTransactions, setEditingSplitTransactions] = useState<Transaction[]>([]);
 
-  // Merge live store transactions into paginated history when viewing All Time
+  // In All Time mode, render strictly the cursor-paginated pages (only overlaying live
+  // Zustand edits for IDs already in those pages so older piggybank/cached txs don't bleed in).
   const sourceTransactions = useMemo(() => {
     if (!showAllTime) return transactions;
-    const merged = new Map<string, Transaction>();
-    paginatedTransactions.forEach((t) => merged.set(t.id, t));
-    transactions.forEach((t) => merged.set(t.id, t));
-    return Array.from(merged.values());
+    const storeById = new Map<string, Transaction>();
+    transactions.forEach((t) => storeById.set(t.id, t));
+    return paginatedTransactions.map((t) => storeById.get(t.id) ?? t);
   }, [showAllTime, transactions, paginatedTransactions]);
 
   // Available YYYY-MM months derived from loaded transactions (for month filter dropdown)
@@ -335,19 +409,18 @@ export const TransactionHistoryView: React.FC = () => {
           onClick={() => {
             const newValue = !showAllTime;
             setShowAllTime(newValue);
-            if (!newValue) setSelectedMonth('all');
-            if (newValue && !hasLoadedFirstPage) {
-              void loadTransactionPage(true);
+            if (!newValue) {
+              setSelectedMonth('all');
             }
           }}
-          disabled={isLoading || isLoadingPage}
+          disabled={isLoading || isLoadingPage || isSearchingAllHistory}
           className={`text-sm px-3 py-1 rounded-md transition-colors ${
             showAllTime 
               ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300' 
               : 'bg-gray-100 text-gray-800 dark:bg-zinc-800 dark:text-zinc-300'
-          } ${isLoading || isLoadingPage ? 'opacity-50 cursor-not-allowed' : ''}`}
+          } ${isLoading || isLoadingPage || isSearchingAllHistory ? 'opacity-50 cursor-not-allowed' : ''}`}
         >
-          {isLoading || isLoadingPage ? 'Loading...' : (showAllTime ? 'All Time' : 'Current Month Only')}
+          {isLoading || isLoadingPage || isSearchingAllHistory ? 'Loading...' : (showAllTime ? 'All Time' : 'Current Month Only')}
         </button>
       </div>
 
@@ -368,9 +441,25 @@ export const TransactionHistoryView: React.FC = () => {
             </button>
           )}
         </div>
+        {/* Opt-in "Search all history" banner when free-text searching loaded All Time pages */}
+        {showAllTime && searchText.trim().length > 0 && hasMorePages && !isFullHistoryLoaded && (
+          <div className="mt-2 flex items-center justify-between gap-2 text-xs text-gray-500 dark:text-zinc-400 bg-gray-50 dark:bg-zinc-800/70 px-3 py-1.5 rounded-lg">
+            <span>Searching latest {paginatedTransactions.length} loaded</span>
+            <button
+              type="button"
+              onClick={() => void handleSearchAllHistory()}
+              disabled={isSearchingAllHistory}
+              className="font-medium text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-50"
+            >
+              {isSearchingAllHistory ? 'Searching all history...' : 'Search all history'}
+            </button>
+          </div>
+        )}
         {activeFilterCount > 0 && (
           <p className="text-xs text-gray-400 dark:text-zinc-500 mt-2">
-            {displayRows.length} result{displayRows.length !== 1 ? 's' : ''} &middot; {activeFilterCount} filter{activeFilterCount !== 1 ? 's' : ''} active
+            {isSearchingAllHistory
+              ? 'Searching all history...'
+              : `${displayRows.length} result${displayRows.length !== 1 ? 's' : ''} · ${activeFilterCount} filter${activeFilterCount !== 1 ? 's' : ''} active${showAllTime && isFullHistoryLoaded ? ' (all history)' : ''}`}
           </p>
         )}
       </div>
