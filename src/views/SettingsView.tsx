@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Download, Upload, Trash2, CheckCircle, ChevronRight, AlertTriangle, RefreshCw, LogOut, Sparkles } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { useBudgetStore } from '../stores/budgetStore';
 import { useAuthStore } from '../stores/authStore';
 import { useToastStore } from '../stores/toastStore';
@@ -30,7 +31,26 @@ export const SettingsView: React.FC = () => {
     handleUserLogout,
     resetOnboarding,
     resetGuidedTutorial
-  } = useBudgetStore();
+  } = useBudgetStore(
+    useShallow((s) => ({
+      envelopes: s.envelopes,
+      transactions: s.transactions,
+      categories: s.categories,
+      resetData: s.resetData,
+      importData: s.importData,
+      getEnvelopeBalance: s.getEnvelopeBalance,
+      appSettings: s.appSettings,
+      updateAppSettings: s.updateAppSettings,
+      initializeAppSettings: s.initializeAppSettings,
+      incomeSources: s.incomeSources,
+      allocations: s.allocations,
+      currentMonth: s.currentMonth,
+      clearMonthData: s.clearMonthData,
+      handleUserLogout: s.handleUserLogout,
+      resetOnboarding: s.resetOnboarding,
+      resetGuidedTutorial: s.resetGuidedTutorial,
+    }))
+  );
 
   const { deleteAccount, currentUser, logout } = useAuthStore();
   const siriDebugLog = useSiriStore((s) => s.debugLog);

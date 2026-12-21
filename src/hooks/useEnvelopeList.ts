@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useBudgetStore } from '../stores/budgetStore';
 import { useToastStore } from '../stores/toastStore';
 import { useAuthStore } from '../stores/authStore';
@@ -40,30 +41,41 @@ const safeDateConversion = (dateValue: any): Date | null => {
 };
 
 export const useEnvelopeList = () => {
-  // Envelope store (for envelopes and transactions)
-  const { 
-    envelopes, 
-    transactions, 
-    fetchData, 
-    isLoading, 
-    isOnline, 
-    reorderEnvelopes,
-    loadedTransactionMonths
-  } = useBudgetStore();
-
-  // Auth store (for current user)
-  const { currentUser } = useAuthStore();
-
-  // Monthly budget store (for zero-based budgeting features)
   const {
+    envelopes,
+    transactions,
+    fetchData,
+    isLoading,
+    isOnline,
+    reorderEnvelopes,
+    loadedTransactionMonths,
     currentMonth,
     incomeSources,
     allocations,
     deleteIncomeSource,
     setEnvelopeAllocation,
     copyPreviousMonthAllocations,
-    isLoading: isBudgetLoading,
-  } = useBudgetStore();
+  } = useBudgetStore(
+    useShallow((s) => ({
+      envelopes: s.envelopes,
+      transactions: s.transactions,
+      fetchData: s.fetchData,
+      isLoading: s.isLoading,
+      isOnline: s.isOnline,
+      reorderEnvelopes: s.reorderEnvelopes,
+      loadedTransactionMonths: s.loadedTransactionMonths,
+      currentMonth: s.currentMonth,
+      incomeSources: s.incomeSources,
+      allocations: s.allocations,
+      deleteIncomeSource: s.deleteIncomeSource,
+      setEnvelopeAllocation: s.setEnvelopeAllocation,
+      copyPreviousMonthAllocations: s.copyPreviousMonthAllocations,
+    }))
+  );
+  const isBudgetLoading = isLoading;
+
+  // Auth store (for current user)
+  const currentUser = useAuthStore((s) => s.currentUser);
 
   const { showToast } = useToastStore();
 

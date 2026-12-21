@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { AlertTriangle, Mic } from 'lucide-react';
 import { doc, deleteDoc } from 'firebase/firestore';
 import { db } from '../firebase';
+import { useShallow } from 'zustand/react/shallow';
 import { useBudgetStore } from '../stores/budgetStore';
 import { useToastStore } from '../stores/toastStore';
 import { useSiriStore, type PendingSiriIntent } from '../stores/siriStore';
@@ -29,7 +30,15 @@ export const AddTransactionView: React.FC<AddTransactionViewProps> = ({
   onClose,
   onSaved,
 }) => {
-  const { envelopes, transactions, addTransaction, currentMonth, appSettings } = useBudgetStore();
+  const { envelopes, transactions, addTransaction, currentMonth, appSettings } = useBudgetStore(
+    useShallow((s) => ({
+      envelopes: s.envelopes,
+      transactions: s.transactions,
+      addTransaction: s.addTransaction,
+      currentMonth: s.currentMonth,
+      appSettings: s.appSettings,
+    }))
+  );
   const { showToast } = useToastStore();
   const storePendingIntent = useSiriStore((s) => s.pendingIntent);
   const clearPendingIntent = useSiriStore((s) => s.clearPendingIntent);

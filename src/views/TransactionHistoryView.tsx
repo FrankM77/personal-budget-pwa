@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Filter, Search, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion'; 
 import type { QueryDocumentSnapshot, DocumentData } from 'firebase/firestore';
+import { useShallow } from 'zustand/react/shallow';
 import { useBudgetStore } from '../stores/budgetStore';
 import { useAuthStore } from '../stores/authStore';
 import { useToastStore } from '../stores/toastStore'; 
@@ -25,7 +26,17 @@ export const TransactionHistoryView: React.FC = () => {
     currentMonth, 
     appSettings,
     isLoading 
-  } = useBudgetStore(); 
+  } = useBudgetStore(
+    useShallow((s) => ({
+      transactions: s.transactions,
+      envelopes: s.envelopes,
+      updateTransaction: s.updateTransaction,
+      deleteTransaction: s.deleteTransaction,
+      currentMonth: s.currentMonth,
+      appSettings: s.appSettings,
+      isLoading: s.isLoading,
+    }))
+  );
   const currentUser = useAuthStore((s) => s.currentUser);
   const { showToast } = useToastStore(); 
 

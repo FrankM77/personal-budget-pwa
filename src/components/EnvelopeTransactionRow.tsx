@@ -10,6 +10,17 @@ interface Props {
   onEdit?: () => void;
 }
 
+const SHORT_DATE_FORMATTER = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+});
+
+const USD_CURRENCY_FORMATTER = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+});
+
 // ✅ CRASH-PROOF DATE FORMATTER
 // This handles: Firebase Timestamps, Apple Timestamps, Unix Timestamps, ISO Strings, and Nulls
 const formatDateSafe = (date: any) => {
@@ -42,11 +53,7 @@ const formatDateSafe = (date: any) => {
     if (isNaN(d.getTime())) return "Invalid Date";
 
     // Format: "Nov 24, 2025"
-    return new Intl.DateTimeFormat('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric'
-    }).format(d);
+    return SHORT_DATE_FORMATTER.format(d);
 
   } catch (e) {
     logger.error("Date error:", e);
@@ -62,10 +69,7 @@ const formatCurrency = (amount: string | number) => {
     // Safety check for non-numbers
     if (typeof numAmount !== 'number' || isNaN(numAmount)) return "$0.00";
 
-    return new Intl.NumberFormat('en-US', {
-        style: 'currency',
-        currency: 'USD',
-    }).format(Math.abs(numAmount));
+    return USD_CURRENCY_FORMATTER.format(Math.abs(numAmount));
 };
 
 const EnvelopeTransactionRow: React.FC<Props> = ({ 
@@ -176,4 +180,4 @@ const EnvelopeTransactionRow: React.FC<Props> = ({
 };
 
 // ✅ Default Export to prevent import errors
-export default EnvelopeTransactionRow;
+export default React.memo(EnvelopeTransactionRow);

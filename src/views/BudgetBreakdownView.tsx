@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { useShallow } from 'zustand/react/shallow';
 import { useBudgetStore } from '../stores/budgetStore';
 
 // Consistent category colors
@@ -98,7 +99,16 @@ export const BudgetBreakdownView: React.FC = () => {
     incomeSources,
     allocations,
     transactions
-  } = useBudgetStore();
+  } = useBudgetStore(
+    useShallow((s) => ({
+      envelopes: s.envelopes,
+      categories: s.categories,
+      currentMonth: s.currentMonth,
+      incomeSources: s.incomeSources,
+      allocations: s.allocations,
+      transactions: s.transactions,
+    }))
+  );
 
   const [viewMode, setViewMode] = useState<'overview' | 'details'>('overview');
 

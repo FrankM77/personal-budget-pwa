@@ -261,7 +261,7 @@ const NewUserOnboarding: React.FC<NewUserOnboardingProps> = ({ currentMonth, onC
   const [currentBudgetAmount, setCurrentBudgetAmount] = useState(2500);
   const [selectedCategories, setSelectedCategories] = useState<string[]>(DEFAULT_CATEGORIES);
   const [showSkipConfirm, setShowSkipConfirm] = useState(false);
-  const { addCategory } = useBudgetStore();
+  const addCategory = useBudgetStore((s) => s.addCategory);
 
   const toggleCategory = (category: string) => {
     setSelectedCategories(prev => 

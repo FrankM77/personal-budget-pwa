@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { useShallow } from 'zustand/react/shallow';
 import { useBudgetStore } from '../stores/budgetStore';
 import { useToastStore } from '../stores/toastStore';
 import { toDate, toMonthKey } from '../utils/dateUtils';
@@ -11,15 +12,8 @@ import { PiggybankModal, type ConvertPiggybankPayload } from '../components/moda
 import EnvelopeTransactionRow from '../components/EnvelopeTransactionRow';
 import { SwipeableRow } from '../components/ui/SwipeableRow';
 import { AnimatePresence, motion } from 'framer-motion';
+import { formatCurrency } from '../utils/formatters';
 import logger from '../utils/logger';
-
-// Helper to format currency
-const formatCurrency = (amount: number): string => {
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-  }).format(amount);
-};
 
 // Removed unused formatDate function
 
@@ -47,7 +41,29 @@ const EnvelopeDetail: React.FC = () => {
         updateEnvelope,
         fetchTransactionsForEnvelope,
         recalculatePiggybankBalance
-    } = useBudgetStore();
+    } = useBudgetStore(
+      useShallow((s) => ({
+        envelopes: s.envelopes,
+        transactions: s.transactions,
+        fetchData: s.fetchData,
+        isLoading: s.isLoading,
+        deleteEnvelope: s.deleteEnvelope,
+        removeEnvelopeFromMonth: s.removeEnvelopeFromMonth,
+        renameEnvelope: s.renameEnvelope,
+        updateTransaction: s.updateTransaction,
+        deleteTransaction: s.deleteTransaction,
+        getEnvelopeBalance: s.getEnvelopeBalance,
+        currentMonth: s.currentMonth,
+        allocations: s.allocations,
+        incomeSources: s.incomeSources,
+        setEnvelopeAllocation: s.setEnvelopeAllocation,
+        updatePiggybankContribution: s.updatePiggybankContribution,
+        convertEnvelopeToPiggybank: s.convertEnvelopeToPiggybank,
+        updateEnvelope: s.updateEnvelope,
+        fetchTransactionsForEnvelope: s.fetchTransactionsForEnvelope,
+        recalculatePiggybankBalance: s.recalculatePiggybankBalance,
+      }))
+    );
     const { showToast } = useToastStore();
 
     // Rule #2: Map @State (envelope, showingAddMoney, etc.) to useState

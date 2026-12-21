@@ -2,6 +2,13 @@
 
 All notable changes to Personal Budget PWA will be documented in this file.
 
+## [1.18.16] - 2026-12-20
+
+### ⚡ **RUNTIME RENDER PERFORMANCE**
+- **Targeted Zustand Store Selectors**: Replaced all 22 unselectorized `useBudgetStore()` calls across hooks, views, and modals with single-field selectors or `useShallow` (`zustand/react/shallow`), and unified `useEnvelopeList` into a single store subscription to eliminate unrelated re-render cascades.
+- **Cached `Intl` Formatters**: Hoisted `Intl.NumberFormat` and `Intl.DateTimeFormat` instances to module-level singletons in `formatters.ts` and `EnvelopeTransactionRow.tsx` (and reused the shared formatter in `EnvelopeDetail.tsx`), avoiding expensive per-row formatter allocations in iOS Safari.
+- **Memoized List Rows**: Wrapped `EnvelopeTransactionRow` and `PiggybankListItem` in `React.memo` so scrolling, searching, and modal toggles don't re-render unchanged rows.
+
 ## [1.18.15] - 2026-12-20
 
 ### ⚡ **SEARCH & PAGINATION IMPROVEMENTS**

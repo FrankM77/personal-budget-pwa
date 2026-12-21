@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Trash, AlertTriangle } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useShallow } from 'zustand/react/shallow';
 import { useBudgetStore } from '../../stores/budgetStore';
 import { useToastStore } from '../../stores/toastStore';
 import type { Transaction, Envelope, PaymentSource } from '../../models/types';
@@ -25,7 +26,14 @@ interface Props {
 }
 
 const TransactionModal: React.FC<Props> = ({ isVisible, onClose, mode, currentEnvelope, initialTransaction, initialSplitTransactions, envelopes }) => {
-  const { addTransaction, updateTransaction, deleteTransaction, currentMonth } = useBudgetStore();
+  const { addTransaction, updateTransaction, deleteTransaction, currentMonth } = useBudgetStore(
+    useShallow((s) => ({
+      addTransaction: s.addTransaction,
+      updateTransaction: s.updateTransaction,
+      deleteTransaction: s.deleteTransaction,
+      currentMonth: s.currentMonth,
+    }))
+  );
   const { showToast } = useToastStore();
   
   const [amount, setAmount] = useState('');

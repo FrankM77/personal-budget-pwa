@@ -9,7 +9,7 @@ export const UserMenu = () => {
   const [isOpen, setIsOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const { currentUser, logout } = useAuthStore();
-  const { handleUserLogout } = useBudgetStore();
+  const handleUserLogout = useBudgetStore((s) => s.handleUserLogout);
   const navigate = useNavigate();
 
   // Close menu when clicking outside

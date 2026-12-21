@@ -10,6 +10,7 @@ import { SwipeableRow } from '../components/ui/SwipeableRow';
 import { LoadingScreen } from '../components/ui/LoadingScreen';
 // import logger from '../utils/logger';
 import { PiggybankListItem } from '../components/PiggybankListItem';
+import { useShallow } from 'zustand/react/shallow';
 import { useBudgetStore } from '../stores/budgetStore';
 import { getTransactionIndex, getEnvelopeMonthKey } from '../utils/transactionIndex';
 import { useNavigate } from 'react-router-dom';
@@ -545,7 +546,22 @@ export const EnvelopeListView: React.FC = () => {
     reorderEnvelopes,
     startGuidedTutorial,
     updateEnvelope,
-  } = useBudgetStore();
+  } = useBudgetStore(
+    useShallow((s) => ({
+      setMonth: s.setMonth,
+      setIsOnboardingActive: s.setIsOnboardingActive,
+      isOnboardingActive: s.isOnboardingActive,
+      isOnboardingCompleted: s.isOnboardingCompleted,
+      completeOnboarding: s.completeOnboarding,
+      categories: s.categories,
+      fetchCategories: s.fetchCategories,
+      ensureDefaultCategory: s.ensureDefaultCategory,
+      envelopes: s.envelopes,
+      reorderEnvelopes: s.reorderEnvelopes,
+      startGuidedTutorial: s.startGuidedTutorial,
+      updateEnvelope: s.updateEnvelope,
+    }))
+  );
   
   const navigate = useNavigate();
 

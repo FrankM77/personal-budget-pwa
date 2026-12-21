@@ -17,7 +17,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   transactions,
   envelopes
 }) => {
-  const { currentMonth } = useBudgetStore();
+  const currentMonth = useBudgetStore((s) => s.currentMonth);
   const [selectedTimeFrame, setSelectedTimeFrame] = useState<TimeFrame>('3m');
   const [exportFormat, setExportFormat] = useState<'csv' | 'pdf'>('csv');
   const [isExporting, setIsExporting] = useState(false);

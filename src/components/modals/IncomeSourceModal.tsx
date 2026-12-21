@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useShallow } from 'zustand/react/shallow';
 import { useBudgetStore } from '../../stores/budgetStore';
 import { useToastStore } from '../../stores/toastStore';
 import type { IncomeSource } from '../../models/types';
@@ -18,7 +19,13 @@ const IncomeSourceModal: React.FC<IncomeSourceModalProps> = ({
   mode,
   initialIncomeSource
 }) => {
-  const { addIncomeSource, updateIncomeSource, currentMonth } = useBudgetStore();
+  const { addIncomeSource, updateIncomeSource, currentMonth } = useBudgetStore(
+    useShallow((s) => ({
+      addIncomeSource: s.addIncomeSource,
+      updateIncomeSource: s.updateIncomeSource,
+      currentMonth: s.currentMonth,
+    }))
+  );
   const { showToast } = useToastStore();
 
   const [name, setName] = useState('');

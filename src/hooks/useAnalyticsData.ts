@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useBudgetStore } from '../stores/budgetStore';
 import { getTransactionIndex } from '../utils/transactionIndex';
 import enhancedLogger from '../utils/enhancedLogger';
@@ -123,7 +124,15 @@ export function useAnalyticsData(timeFrame: TimeFrame) {
     categories,
     incomeSources,
     currentMonth,
-  } = useBudgetStore();
+  } = useBudgetStore(
+    useShallow((s) => ({
+      transactions: s.transactions,
+      envelopes: s.envelopes,
+      categories: s.categories,
+      incomeSources: s.incomeSources,
+      currentMonth: s.currentMonth,
+    }))
+  );
 
   const months = useMemo(
     () => getMonthsForTimeFrame(timeFrame, currentMonth),

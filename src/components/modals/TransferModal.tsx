@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useShallow } from 'zustand/react/shallow';
 import { useBudgetStore } from '../../stores/budgetStore';
 import type { Envelope } from '../../models/types';
 
@@ -10,7 +11,9 @@ interface Props {
 }
 
 const TransferModal: React.FC<Props> = ({ isVisible, onClose, sourceEnvelope }) => {
-  const { envelopes, transferFunds } = useBudgetStore();
+  const { envelopes, transferFunds } = useBudgetStore(
+    useShallow((s) => ({ envelopes: s.envelopes, transferFunds: s.transferFunds }))
+  );
   
   const [targetEnvelopeId, setTargetEnvelopeId] = useState('');
   const [amount, setAmount] = useState('');

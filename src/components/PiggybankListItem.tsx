@@ -17,7 +17,16 @@ interface PiggybankListItemProps {
   onMoveCategory?: (env: Envelope) => void;
 }
 
-export const PiggybankListItem: React.FC<PiggybankListItemProps> = ({
+const hexToRgba = (hex: string, alpha = 1) => {
+  const normalizedHex = hex.replace('#', '');
+  const bigint = parseInt(normalizedHex, 16);
+  const r = (bigint >> 16) & 255;
+  const g = (bigint >> 8) & 255;
+  const b = bigint & 255;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+};
+
+export const PiggybankListItem: React.FC<PiggybankListItemProps> = React.memo(({
   piggybank,
   balance,
   onNavigate,
@@ -48,14 +57,6 @@ export const PiggybankListItem: React.FC<PiggybankListItemProps> = ({
   const isPaused = piggybank.piggybankConfig?.paused || false;
   
   const balanceNum = balance; // Balance is already a number
-  const hexToRgba = (hex: string, alpha = 1) => {
-    const normalizedHex = hex.replace('#', '');
-    const bigint = parseInt(normalizedHex, 16);
-    const r = (bigint >> 16) & 255;
-    const g = (bigint >> 8) & 255;
-    const b = bigint & 255;
-    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-  };
   const accentBackground = `linear-gradient(135deg, ${hexToRgba(color, 0.14)} 0%, ${hexToRgba(color, 0.05)} 100%)`;
   const accentBorder = hexToRgba(color, 0.4);
 
@@ -226,4 +227,6 @@ export const PiggybankListItem: React.FC<PiggybankListItemProps> = ({
       {content}
     </motion.div>
   );
-};
+});
+
+PiggybankListItem.displayName = 'PiggybankListItem';

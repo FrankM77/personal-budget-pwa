@@ -1,12 +1,15 @@
 import React, { useState } from 'react';
 import { ArrowLeft, Download, FileText, Database } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { useShallow } from 'zustand/react/shallow';
 import { useBudgetStore } from '../stores/budgetStore';
 import { ExportModal } from '../components/modals/ExportModal';
 
 export const ReportsView: React.FC = () => {
   const navigate = useNavigate();
-  const { transactions, envelopes } = useBudgetStore();
+  const { transactions, envelopes } = useBudgetStore(
+    useShallow((s) => ({ transactions: s.transactions, envelopes: s.envelopes }))
+  );
   const [showExportModal, setShowExportModal] = useState(false);
 
   const handleBack = () => {

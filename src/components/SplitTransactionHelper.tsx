@@ -20,7 +20,7 @@ export const SplitTransactionHelper: React.FC<SplitTransactionHelperProps> = ({
   initialSelectedEnvelopeIds,
   initialSplitAmounts
 }) => {
-  const { categories } = useBudgetStore();
+  const categories = useBudgetStore((s) => s.categories);
   const [selectedEnvelopes, setSelectedEnvelopes] = useState<string[]>([]);
   const [hasAppliedInitial, setHasAppliedInitial] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);

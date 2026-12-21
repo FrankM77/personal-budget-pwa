@@ -1,12 +1,21 @@
 import React, { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Folder, PiggyBank } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { useBudgetStore } from '../stores/budgetStore';
 import { useToastStore } from '../stores/toastStore';
 import logger from '../utils/logger';
 
 export const AddEnvelopeView: React.FC = () => {
-  const { addEnvelope, setEnvelopeAllocation, currentMonth, categories, fetchCategories } = useBudgetStore();
+  const { addEnvelope, setEnvelopeAllocation, currentMonth, categories, fetchCategories } = useBudgetStore(
+    useShallow((s) => ({
+      addEnvelope: s.addEnvelope,
+      setEnvelopeAllocation: s.setEnvelopeAllocation,
+      currentMonth: s.currentMonth,
+      categories: s.categories,
+      fetchCategories: s.fetchCategories,
+    }))
+  );
   const { showToast } = useToastStore();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();

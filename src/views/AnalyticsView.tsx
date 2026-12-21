@@ -98,7 +98,7 @@ export const AnalyticsView: React.FC = () => {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<Tab>('totals');
   const [timeFrame, setTimeFrame] = useState<TimeFrame>('12m');
-  const { currentMonth } = useBudgetStore();
+  const currentMonth = useBudgetStore((s) => s.currentMonth);
   const fetchMonthData = useBudgetStore(s => s.fetchMonthData);
 
   const yearOptions = useMemo(() => getYearOptions(), []);

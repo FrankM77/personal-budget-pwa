@@ -18,7 +18,7 @@ export const SiriPasteBanner: React.FC = () => {
   const [showBanner, setShowBanner] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const navigate = useNavigate();
-  const { envelopes } = useBudgetStore();
+  const envelopes = useBudgetStore((s) => s.envelopes);
 
   // Show banner when PWA comes to foreground (opened from Siri)
   useEffect(() => {

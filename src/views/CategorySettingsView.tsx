@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Plus, Trash2, Edit2, GripVertical } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { useBudgetStore } from '../stores/budgetStore';
 import { useToastStore } from '../stores/toastStore';
 import logger from '../utils/logger';
@@ -93,7 +94,15 @@ const CategoryItem: React.FC<{
 
 export const CategorySettingsView: React.FC = () => {
   const navigate = useNavigate();
-  const { categories, addCategory, updateCategory, deleteCategory, reorderCategories } = useBudgetStore();
+  const { categories, addCategory, updateCategory, deleteCategory, reorderCategories } = useBudgetStore(
+    useShallow((s) => ({
+      categories: s.categories,
+      addCategory: s.addCategory,
+      updateCategory: s.updateCategory,
+      deleteCategory: s.deleteCategory,
+      reorderCategories: s.reorderCategories,
+    }))
+  );
   const { showToast } = useToastStore();
 
   const [isAdding, setIsAdding] = useState(false);
