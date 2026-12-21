@@ -241,28 +241,46 @@ export const createDataSlice = ({ set, get }: SliceParams) => ({
 
             logger.log(`Fetching month data for: ${month}`);
             
-            // Mark transaction month as loading so real-time listener kicks in
-            if (!get().loadedTransactionMonths.includes(month)) {
-                set(state => ({
-                    loadedTransactionMonths: [...state.loadedTransactionMonths, month]
-                }));
-            }
+            const needsTransactions = !get().loadedTransactionMonths.includes(month);
 
-            // Fetch budget data
-            const monthData = await budgetService.getMonthData(currentUser.id, month);
+            // Fetch budget data and (if not yet loaded) one-shot historical transactions in parallel.
+            // Real-time listeners remain bounded to currentMonth (no listener fan-out).
+            const [monthData, monthTransactions] = await Promise.all([
+                budgetService.getMonthData(currentUser.id, month),
+                needsTransactions
+                    ? budgetService.getTransactionsByMonth(currentUser.id, month)
+                    : Promise.resolve(null)
+            ]);
             
             // Use functional state update so concurrent fetchMonthData calls never overwrite each other
-            set(state => ({
-                incomeSources: {
-                    ...state.incomeSources,
-                    [month]: monthData.incomeSources
-                },
-                allocations: {
-                    ...state.allocations,
-                    [month]: monthData.allocations
+            set(state => {
+                let nextTransactions = state.transactions;
+                if (monthTransactions && monthTransactions.length > 0) {
+                    const mergedMap = new Map(state.transactions.map(t => [t.id, t]));
+                    for (const tx of monthTransactions) {
+                        mergedMap.set(tx.id, tx);
+                    }
+                    nextTransactions = Array.from(mergedMap.values());
                 }
-            }));
-            logger.log(`✅ Fetched budget data for ${month}`);
+
+                const nextLoadedMonths = state.loadedTransactionMonths.includes(month)
+                    ? state.loadedTransactionMonths
+                    : [...state.loadedTransactionMonths, month];
+
+                return {
+                    incomeSources: {
+                        ...state.incomeSources,
+                        [month]: monthData.incomeSources
+                    },
+                    allocations: {
+                        ...state.allocations,
+                        [month]: monthData.allocations
+                    },
+                    transactions: nextTransactions,
+                    loadedTransactionMonths: nextLoadedMonths,
+                };
+            });
+            logger.log(`✅ Fetched budget data for ${month}${monthTransactions ? ` (${monthTransactions.length} transactions)` : ''}`);
 
             // --- Self-Healing: Verify Allocations vs Transactions ---
             // Only run for the current month to avoid creating spurious transactions

@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { X, Download, Calendar, FileText } from 'lucide-react';
 import { useBudgetStore } from '../../stores/budgetStore';
+import { useAuthStore } from '../../stores/authStore';
+import { BudgetService } from '../../services/budgetService';
 import { getMonthsForTimeFrame, type TimeFrame } from '../../hooks/useAnalyticsData';
 import logger from '../../utils/logger';
 
@@ -18,6 +20,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   envelopes
 }) => {
   const currentMonth = useBudgetStore((s) => s.currentMonth);
+  const loadedTransactionMonths = useBudgetStore((s) => s.loadedTransactionMonths);
+  const currentUser = useAuthStore((s) => s.currentUser);
   const [selectedTimeFrame, setSelectedTimeFrame] = useState<TimeFrame>('3m');
   const [exportFormat, setExportFormat] = useState<'csv' | 'pdf'>('csv');
   const [isExporting, setIsExporting] = useState(false);
@@ -67,10 +71,37 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     try {
       const selectedMonths = getSelectedMonths();
       logger.log('🔍 ExportModal: Selected months:', selectedMonths);
-      logger.log('🔍 ExportModal: Total transactions available:', transactions.length);
+
+      // Fetch any months in the selected range that aren't loaded in memory yet (one-shot, local only)
+      const missingMonths = selectedMonths.filter((m) => !loadedTransactionMonths.includes(m));
+      const mergedTxMap = new Map<string, any>();
+      for (const tx of transactions) {
+        mergedTxMap.set(tx.id, tx);
+      }
+
+      if (missingMonths.length > 0 && currentUser?.id) {
+        const budgetService = BudgetService.getInstance();
+        const BATCH_SIZE = 4;
+        for (let i = 0; i < missingMonths.length; i += BATCH_SIZE) {
+          const batch = missingMonths.slice(i, i + BATCH_SIZE);
+          const results = await Promise.allSettled(
+            batch.map((m) => budgetService.getTransactionsByMonth(currentUser.id, m))
+          );
+          for (const res of results) {
+            if (res.status === 'fulfilled') {
+              for (const tx of res.value) {
+                mergedTxMap.set(tx.id, tx);
+              }
+            }
+          }
+        }
+      }
+
+      const exportPool = Array.from(mergedTxMap.values());
+      logger.log('🔍 ExportModal: Total transactions available:', exportPool.length);
       
       // Filter transactions by selected months
-      const filtered = transactions.filter(t => 
+      const filtered = exportPool.filter(t => 
         t.description !== 'Budgeted' && 
         t.description !== 'Piggybank Contribution' &&
         selectedMonths.includes(t.month || '')

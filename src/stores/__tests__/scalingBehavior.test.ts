@@ -121,6 +121,7 @@ function createSliceStore(initial: Partial<BudgetState>) {
 
   state = {
     ...state,
+    ...createDataSlice({ set, get }),
     ...createTransactionSlice({ set, get }),
   };
 
@@ -431,5 +432,65 @@ describe('Phase 1 & Phase 2 scaling guarantees', () => {
     } finally {
       (globalThis as any).window = prevWindow;
     }
+  });
+
+  it('fetchMonthData loads historical month transactions in one shot and merges concurrent calls safely', async () => {
+    mockGetMonthData.mockImplementation(async (_uid: string, month: string) => ({
+      incomeSources: [{ id: `inc-${month}`, name: 'Pay', amount: 5000, month }],
+      allocations: [],
+    }));
+    mockGetTxByMonth.mockImplementation(async (_uid: string, month: string) => [
+      {
+        id: `tx-${month}-1`,
+        userId: 'user-1',
+        envelopeId: 'env-1',
+        amount: 75,
+        date: `${month}-10T12:00:00Z`,
+        month,
+        description: `Groceries ${month}`,
+        type: 'Expense',
+        reconciled: false,
+      },
+    ]);
+
+    const store = createSliceStore({
+      currentMonth: '2026-12',
+      loadedTransactionMonths: ['2026-12'],
+      transactions: [
+        {
+          id: 'tx-2026-12-1',
+          userId: 'user-1',
+          envelopeId: 'env-1',
+          amount: 50,
+          date: '2026-12-05T12:00:00Z',
+          month: '2026-12',
+          description: 'Groceries Dec',
+          type: 'Expense',
+          reconciled: false,
+        },
+      ],
+    });
+
+    // Simulate AnalyticsView fetching multiple historical months in parallel
+    await Promise.all([
+      store.get().fetchMonthData('2026-11'),
+      store.get().fetchMonthData('2026-10'),
+    ]);
+
+    expect(mockGetTxByMonth).toHaveBeenCalledWith('user-1', '2026-11');
+    expect(mockGetTxByMonth).toHaveBeenCalledWith('user-1', '2026-10');
+    expect(store.get().loadedTransactionMonths).toEqual(
+      expect.arrayContaining(['2026-12', '2026-11', '2026-10'])
+    );
+    expect(store.get().transactions.map((t) => t.id)).toEqual(
+      expect.arrayContaining(['tx-2026-12-1', 'tx-2026-11-1', 'tx-2026-10-1'])
+    );
+    expect(store.get().incomeSources['2026-11']).toHaveLength(1);
+    expect(store.get().incomeSources['2026-10']).toHaveLength(1);
+
+    // Calling fetchMonthData again for an already-loaded month should not re-fetch transactions
+    mockGetTxByMonth.mockClear();
+    await store.get().fetchMonthData('2026-11');
+    expect(mockGetTxByMonth).not.toHaveBeenCalled();
   });
 });

@@ -3,6 +3,7 @@ import { ArrowLeft } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useShallow } from 'zustand/react/shallow';
 import { useBudgetStore } from '../stores/budgetStore';
+import { parseLocalDateInput } from '../utils/dateUtils';
 
 // Consistent category colors
 const CATEGORY_COLORS = [
@@ -193,8 +194,8 @@ export const BudgetBreakdownView: React.FC = () => {
 
   const donutColor = overallPercent > 90 ? '#ef4444' : overallPercent > 70 ? '#f59e0b' : '#10b981';
 
-  // Month label
-  const monthLabel = new Date(currentMonth + '-01').toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  // Month label (parse at local noon to avoid UTC-midnight off-by-one-month shift)
+  const monthLabel = parseLocalDateInput(`${currentMonth}-01`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 
   if (!currentBudget) {
     return (

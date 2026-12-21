@@ -2,6 +2,13 @@
 
 All notable changes to Personal Budget PWA will be documented in this file.
 
+## [1.18.18] - 2026-12-20
+
+### 🐛 **BUG FIXES**
+- **Charts Multi-Month History (`AnalyticsView`)**: Fixed `fetchMonthData(month)` in `budgetStoreData.ts` to run a one-shot `budgetService.getTransactionsByMonth()` in parallel with `getMonthData()` for unloaded historical months (keeping real-time listeners bounded to `currentMonth` and `localStorage` flat), and added a subtle `"Loading history…"` indicator while historical months load.
+- **Reports Multi-Month Export (`ExportModal`)**: Updated CSV/PDF export to fetch any missing months in the selected time frame on-demand into a local export array so `3m`/`6m`/`12m` and full-year exports include complete history.
+- **Budget Breakdown Month Label (`BudgetBreakdownView`)**: Fixed `new Date(currentMonth + '-01')` UTC-midnight shift (which displayed `"November 2026"` for `"2026-12"` in US timezones) by using timezone-safe `parseLocalDateInput()`.
+
 ## [1.18.17] - 2026-12-20
 
 ### ⚡ **RUNTIME & NAVIGATION PERFORMANCE**

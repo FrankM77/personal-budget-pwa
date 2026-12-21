@@ -98,6 +98,7 @@ export const AnalyticsView: React.FC = () => {
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<Tab>('totals');
   const [timeFrame, setTimeFrame] = useState<TimeFrame>('12m');
+  const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const currentMonth = useBudgetStore((s) => s.currentMonth);
   const fetchMonthData = useBudgetStore(s => s.fetchMonthData);
 
@@ -128,25 +129,37 @@ export const AnalyticsView: React.FC = () => {
     monthsToFetch.forEach(m => fetchedMonthsRef.current.add(m));
 
     // Fetch missing months in parallel batches (4 at a time) for faster load without saturating mobile connections
+    let isCancelled = false;
     const BATCH_SIZE = 4;
     const fetchMonthsInBatches = async () => {
-      for (let i = 0; i < monthsToFetch.length; i += BATCH_SIZE) {
-        const batch = monthsToFetch.slice(i, i + BATCH_SIZE);
-        await Promise.allSettled(
-          batch.map(async (m) => {
-            try {
-              await fetchMonthData(m);
-            } catch (error) {
-              console.error(`Failed to fetch data for month ${m}:`, error);
-              // Remove from ref so it can be retried on next timeFrame change
-              fetchedMonthsRef.current.delete(m);
-            }
-          })
-        );
+      setIsLoadingHistory(true);
+      try {
+        for (let i = 0; i < monthsToFetch.length; i += BATCH_SIZE) {
+          if (isCancelled) return;
+          const batch = monthsToFetch.slice(i, i + BATCH_SIZE);
+          await Promise.allSettled(
+            batch.map(async (m) => {
+              try {
+                await fetchMonthData(m);
+              } catch (error) {
+                console.error(`Failed to fetch data for month ${m}:`, error);
+                // Remove from ref so it can be retried on next timeFrame change
+                fetchedMonthsRef.current.delete(m);
+              }
+            })
+          );
+        }
+      } finally {
+        if (!isCancelled) {
+          setIsLoadingHistory(false);
+        }
       }
     };
 
     fetchMonthsInBatches();
+    return () => {
+      isCancelled = true;
+    };
   }, [timeFrame, currentMonth, fetchMonthData]);
 
   const {
@@ -169,6 +182,12 @@ export const AnalyticsView: React.FC = () => {
             <ArrowLeft className="w-5 h-5 text-zinc-600 dark:text-zinc-400" />
           </button>
           <h1 className="text-xl font-bold text-zinc-900 dark:text-white">Charts</h1>
+          {isLoadingHistory && (
+            <span className="ml-auto flex items-center gap-1.5 text-xs text-zinc-500 dark:text-zinc-400">
+              <span className="w-3 h-3 border-2 border-blue-200 dark:border-blue-800 border-t-blue-500 rounded-full animate-spin" />
+              Loading history…
+            </span>
+          )}
         </div>
 
         {/* Segmented Control */}
