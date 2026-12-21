@@ -11,6 +11,7 @@ All notable changes to Personal Budget PWA will be documented in this file.
 - **`O(T)` Indexed Lookups**: Added `WeakMap`-cached `getTransactionIndex()` (`src/utils/transactionIndex.ts`) replacing per-row/per-month `transactions.filter(...)` scans across `EnvelopeListView`, `budgetStoreTransactions`, `useAnalyticsData`, and `SettingsView`.
 - **Piggybank Checkpoint & Self-Heal**: Cold starts use the maintained `envelope.currentBalance` checkpoint without historical reads; added a manual **Recalculate Balance** button in `EnvelopeDetail` and `fallbackOldTx`/`fallbackTx` support for paginated edits/deletes.
 - **Paginated "All Time" History & Index**: Added cursor-paginated `getTransactionsPaginated` (`limit(50)` + **Load More**) in `TransactionHistoryView` (kept out of `localStorage`) and added `(envelopeId ASC, month ASC, date DESC)` to `firestore.indexes.json`.
+- **Verification Note**: 1-month vs. 36-month cold-start read parity (142 flat reads), `localStorage` size (~11.6 KB flat), and bounded listener cleanup (`<= 2` active, `0` after sign-out) were verified via `src/stores/__tests__/scalingBehavior.test.ts` (live Firestore Java Emulator was blocked locally by a missing JDK).
 
 ## [1.18.11] - 2026-12-19
 
