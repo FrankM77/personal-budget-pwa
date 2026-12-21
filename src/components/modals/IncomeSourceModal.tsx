@@ -26,7 +26,7 @@ const IncomeSourceModal: React.FC<IncomeSourceModalProps> = ({
       currentMonth: s.currentMonth,
     }))
   );
-  const { showToast } = useToastStore();
+  const showToast = useToastStore((s) => s.showToast);
 
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');

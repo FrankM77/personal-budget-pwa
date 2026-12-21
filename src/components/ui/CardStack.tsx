@@ -26,7 +26,7 @@ const CardStack: React.FC<Props> = ({
   disabled = false,
   isUserSelected = false
 }) => {
-  const { showToast } = useToastStore();
+  const showToast = useToastStore((s) => s.showToast);
   const appSettings = useBudgetStore(state => state.appSettings);
   const updateAppSettings = useBudgetStore(state => state.updateAppSettings);
   

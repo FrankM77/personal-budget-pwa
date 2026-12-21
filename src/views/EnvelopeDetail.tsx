@@ -64,7 +64,7 @@ const EnvelopeDetail: React.FC = () => {
         recalculatePiggybankBalance: s.recalculatePiggybankBalance,
       }))
     );
-    const { showToast } = useToastStore();
+    const showToast = useToastStore((s) => s.showToast);
 
     // Rule #2: Map @State (envelope, showingAddMoney, etc.) to useState
     const navigate = useNavigate();

@@ -251,8 +251,8 @@ export const createDataSlice = ({ set, get }: SliceParams) => ({
             // Fetch budget data
             const monthData = await budgetService.getMonthData(currentUser.id, month);
             
-            const state = get();
-            set({
+            // Use functional state update so concurrent fetchMonthData calls never overwrite each other
+            set(state => ({
                 incomeSources: {
                     ...state.incomeSources,
                     [month]: monthData.incomeSources
@@ -261,7 +261,7 @@ export const createDataSlice = ({ set, get }: SliceParams) => ({
                     ...state.allocations,
                     [month]: monthData.allocations
                 }
-            });
+            }));
             logger.log(`✅ Fetched budget data for ${month}`);
 
             // --- Self-Healing: Verify Allocations vs Transactions ---

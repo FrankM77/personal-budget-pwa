@@ -42,7 +42,7 @@ export const PiggybankModal: React.FC<PiggybankModalProps> = ({
     mode ?? (existingPiggybank ? 'edit' : 'create');
   const isConvertMode = effectiveMode === 'convert';
 
-  const { showToast } = useToastStore();
+  const showToast = useToastStore((s) => s.showToast);
   const [name, setName] = useState('');
   const [targetAmount, setTargetAmount] = useState('');
   const [monthlyContribution, setMonthlyContribution] = useState('');

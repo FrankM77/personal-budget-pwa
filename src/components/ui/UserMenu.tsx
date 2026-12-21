@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { LogOut, Settings, ChevronDown } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { useAuthStore } from '../../stores/authStore';
 import { useBudgetStore } from '../../stores/budgetStore';
 import { useNavigate } from 'react-router-dom';
@@ -8,7 +9,9 @@ import logger from '../../utils/logger';
 export const UserMenu = () => {
   const [isOpen, setIsOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
-  const { currentUser, logout } = useAuthStore();
+  const { currentUser, logout } = useAuthStore(
+    useShallow((s) => ({ currentUser: s.currentUser, logout: s.logout }))
+  );
   const handleUserLogout = useBudgetStore((s) => s.handleUserLogout);
   const navigate = useNavigate();
 

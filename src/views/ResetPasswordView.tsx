@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Eye, EyeOff, Lock, ArrowLeft, CheckCircle } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { useAuthStore } from '../stores/authStore';
 import { usePasswordValidation } from '../utils/passwordValidation';
 import { PasswordRequirementsChecklist } from '../components/ui/PasswordRequirementsChecklist';
@@ -17,7 +18,14 @@ export const ResetPasswordView = ({ oobCode, onSuccess, onCancel }: ResetPasswor
   const [isPasswordVisible, setIsPasswordVisible] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   
-  const { confirmPasswordReset, isLoading, loginError, clearError } = useAuthStore();
+  const { confirmPasswordReset, isLoading, loginError, clearError } = useAuthStore(
+    useShallow((s) => ({
+      confirmPasswordReset: s.confirmPasswordReset,
+      isLoading: s.isLoading,
+      loginError: s.loginError,
+      clearError: s.clearError,
+    }))
+  );
   const passwordValidation = usePasswordValidation(newPassword);
 
   useEffect(() => {

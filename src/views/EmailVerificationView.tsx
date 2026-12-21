@@ -1,12 +1,21 @@
 import { useState, useEffect } from 'react';
 import { Mail, RefreshCw, ArrowLeft, CheckCircle } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { useAuthStore } from '../stores/authStore';
 import logger from '../utils/logger';
 
 export const EmailVerificationView = () => {
   const [isResending, setIsResending] = useState(false);
   const [resendSuccess, setResendSuccess] = useState(false);
-  const { currentUser, resendEmailVerification, checkVerificationStatus, logout, loginError } = useAuthStore();
+  const { currentUser, resendEmailVerification, checkVerificationStatus, logout, loginError } = useAuthStore(
+    useShallow((s) => ({
+      currentUser: s.currentUser,
+      resendEmailVerification: s.resendEmailVerification,
+      checkVerificationStatus: s.checkVerificationStatus,
+      logout: s.logout,
+      loginError: s.loginError,
+    }))
+  );
 
   // Redirect if no current user (shouldn't happen in normal flow)
   useEffect(() => {

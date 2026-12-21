@@ -16,7 +16,7 @@ export const AddEnvelopeView: React.FC = () => {
       fetchCategories: s.fetchCategories,
     }))
   );
-  const { showToast } = useToastStore();
+  const showToast = useToastStore((s) => s.showToast);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 

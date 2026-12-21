@@ -2,6 +2,13 @@
 
 All notable changes to Personal Budget PWA will be documented in this file.
 
+## [1.18.17] - 2026-12-20
+
+### ⚡ **RUNTIME & NAVIGATION PERFORMANCE**
+- **Eliminated Toast & Auth Re-Render Storms**: Converted all 18 remaining unselectorized `useToastStore()` and `useAuthStore()` calls across hooks, views, and modals to targeted selectors / `useShallow` so showing or dismissing a toast no longer re-renders mounted budget views and modals.
+- **Parallelized Analytics Multi-Month Fetching**: Made `fetchMonthData` in `budgetStoreData.ts` concurrency-safe using functional state updates and updated `AnalyticsView` to load missing historical months in parallel batches of 4 (`Promise.allSettled`) instead of sequentially.
+- **Lazy-Loaded `moveable` in Category Settings**: Switched `CategorySettingsView` to dynamically `import('moveable')` after mount so the view renders immediately without blocking on the `246 kB` drag chunk.
+
 ## [1.18.16] - 2026-12-20
 
 ### ⚡ **RUNTIME RENDER PERFORMANCE**

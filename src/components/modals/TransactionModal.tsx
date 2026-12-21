@@ -34,7 +34,7 @@ const TransactionModal: React.FC<Props> = ({ isVisible, onClose, mode, currentEn
       currentMonth: s.currentMonth,
     }))
   );
-  const { showToast } = useToastStore();
+  const showToast = useToastStore((s) => s.showToast);
   
   const [amount, setAmount] = useState('');
   const [merchant, setMerchant] = useState('');

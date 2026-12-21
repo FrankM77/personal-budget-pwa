@@ -1,10 +1,19 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Undo2 } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { useToastStore } from '../../stores/toastStore';
 
 export const Toast: React.FC = () => {
-  const { message, type, isVisible, undoAction, hideToast } = useToastStore();
+  const { message, type, isVisible, undoAction, hideToast } = useToastStore(
+    useShallow((s) => ({
+      message: s.message,
+      type: s.type,
+      isVisible: s.isVisible,
+      undoAction: s.undoAction,
+      hideToast: s.hideToast,
+    }))
+  );
 
   const getToastStyles = () => {
     switch (type) {

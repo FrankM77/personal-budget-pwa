@@ -77,7 +77,7 @@ export const useEnvelopeList = () => {
   // Auth store (for current user)
   const currentUser = useAuthStore((s) => s.currentUser);
 
-  const { showToast } = useToastStore();
+  const showToast = useToastStore((s) => s.showToast);
 
   // Compute loading state from stores - no local state needed
   const [showTimeoutMessage, setShowTimeoutMessage] = useState(false);

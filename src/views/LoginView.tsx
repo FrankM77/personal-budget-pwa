@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Eye, EyeOff, UserPlus, Mail, ArrowLeft } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { useAuthStore } from '../stores/authStore';
 import { PasswordStrengthIndicator } from '../components/ui/PasswordStrengthIndicator';
 import { PasswordRequirementsChecklist } from '../components/ui/PasswordRequirementsChecklist';
@@ -13,7 +14,16 @@ export const LoginView = () => {
   const [isRegistering, setIsRegistering] = useState(false);
   const [showForgotPassword, setShowForgotPassword] = useState(false);
   const [resetEmailSent, setResetEmailSent] = useState(false);
-  const { login, register, sendPasswordReset, isLoading, loginError, clearError } = useAuthStore();
+  const { login, register, sendPasswordReset, isLoading, loginError, clearError } = useAuthStore(
+    useShallow((s) => ({
+      login: s.login,
+      register: s.register,
+      sendPasswordReset: s.sendPasswordReset,
+      isLoading: s.isLoading,
+      loginError: s.loginError,
+      clearError: s.clearError,
+    }))
+  );
 
   // Password validation for registration
   const passwordValidation = usePasswordValidation(password);

@@ -25,7 +25,7 @@ const EnvelopeAllocationModal: React.FC<EnvelopeAllocationModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const amountInputRef = useRef<HTMLInputElement>(null);
   const setEnvelopeAllocation = useBudgetStore((s) => s.setEnvelopeAllocation);
-  const { showToast } = useToastStore();
+  const showToast = useToastStore((s) => s.showToast);
 
   // Reset or populate form when opening
   useEffect(() => {

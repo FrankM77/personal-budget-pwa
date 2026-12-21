@@ -38,7 +38,7 @@ export const TransactionHistoryView: React.FC = () => {
     }))
   );
   const currentUser = useAuthStore((s) => s.currentUser);
-  const { showToast } = useToastStore(); 
+  const showToast = useToastStore((s) => s.showToast);
 
   // Cursor-paginated "All Time" history kept in component-local state (never persisted to localStorage)
   const PAGE_SIZE = 50;

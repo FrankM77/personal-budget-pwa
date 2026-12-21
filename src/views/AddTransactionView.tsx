@@ -39,7 +39,7 @@ export const AddTransactionView: React.FC<AddTransactionViewProps> = ({
       appSettings: s.appSettings,
     }))
   );
-  const { showToast } = useToastStore();
+  const showToast = useToastStore((s) => s.showToast);
   const storePendingIntent = useSiriStore((s) => s.pendingIntent);
   const clearPendingIntent = useSiriStore((s) => s.clearPendingIntent);
   const activeSiriIntent = pendingSiriIntent ?? storePendingIntent;

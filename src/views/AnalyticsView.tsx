@@ -127,20 +127,26 @@ export const AnalyticsView: React.FC = () => {
     // Mark all as fetching immediately to prevent re-entry
     monthsToFetch.forEach(m => fetchedMonthsRef.current.add(m));
 
-    // Fetch months sequentially to avoid race conditions
-    const fetchMonthsSequentially = async () => {
-      for (const m of monthsToFetch) {
-        try {
-          await fetchMonthData(m);
-        } catch (error) {
-          console.error(`Failed to fetch data for month ${m}:`, error);
-          // Remove from ref so it can be retried on next timeFrame change
-          fetchedMonthsRef.current.delete(m);
-        }
+    // Fetch missing months in parallel batches (4 at a time) for faster load without saturating mobile connections
+    const BATCH_SIZE = 4;
+    const fetchMonthsInBatches = async () => {
+      for (let i = 0; i < monthsToFetch.length; i += BATCH_SIZE) {
+        const batch = monthsToFetch.slice(i, i + BATCH_SIZE);
+        await Promise.allSettled(
+          batch.map(async (m) => {
+            try {
+              await fetchMonthData(m);
+            } catch (error) {
+              console.error(`Failed to fetch data for month ${m}:`, error);
+              // Remove from ref so it can be retried on next timeFrame change
+              fetchedMonthsRef.current.delete(m);
+            }
+          })
+        );
       }
     };
 
-    fetchMonthsSequentially();
+    fetchMonthsInBatches();
   }, [timeFrame, currentMonth, fetchMonthData]);
 
   const {

@@ -52,7 +52,13 @@ export const SettingsView: React.FC = () => {
     }))
   );
 
-  const { deleteAccount, currentUser, logout } = useAuthStore();
+  const { deleteAccount, currentUser, logout } = useAuthStore(
+    useShallow((s) => ({
+      deleteAccount: s.deleteAccount,
+      currentUser: s.currentUser,
+      logout: s.logout,
+    }))
+  );
   const siriDebugLog = useSiriStore((s) => s.debugLog);
 
   const currentMonthTxStats = useMemo(() => {
@@ -63,7 +69,7 @@ export const SettingsView: React.FC = () => {
     }
     return { count: monthTxs.length, totalAmount };
   }, [transactions, currentMonth]);
-  const { showToast } = useToastStore();
+  const showToast = useToastStore((s) => s.showToast);
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [lastBackupDate, setLastBackupDate] = useState<string>(() => {
     return localStorage.getItem('lastBackupDate') || 'Never';

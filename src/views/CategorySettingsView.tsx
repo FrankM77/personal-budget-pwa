@@ -5,7 +5,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useBudgetStore } from '../stores/budgetStore';
 import { useToastStore } from '../stores/toastStore';
 import logger from '../utils/logger';
-import Moveable from 'moveable';
+import type Moveable from 'moveable';
 import { useLongPress, LongPressEventType } from 'use-long-press';
 
 import type { Category } from '../models/types';
@@ -103,7 +103,7 @@ export const CategorySettingsView: React.FC = () => {
       reorderCategories: s.reorderCategories,
     }))
   );
-  const { showToast } = useToastStore();
+  const showToast = useToastStore((s) => s.showToast);
 
   const [isAdding, setIsAdding] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
@@ -237,6 +237,7 @@ export const CategorySettingsView: React.FC = () => {
   }, [reorderCategories, showToast]);
 
   useEffect(() => {
+    let isCancelled = false;
     const destroyMoveables = () => {
       Object.values(moveableInstances.current).forEach(instance => instance?.destroy());
       moveableInstances.current = {};
@@ -244,12 +245,15 @@ export const CategorySettingsView: React.FC = () => {
 
     if (!localCategories.length) return;
 
-    const initializeMoveable = () => {
+    const initializeMoveable = async () => {
+      const { default: MoveableClass } = await import('moveable');
+      if (isCancelled) return;
+
       localCategories.forEach((category) => {
         const element = moveableRefs.current[category.id];
         if (!element || !reorderConstraintsRef.current) return;
 
-        const moveable = new Moveable(reorderConstraintsRef.current, {
+        const moveable = new MoveableClass(reorderConstraintsRef.current, {
           target: element,
           draggable: true,
           throttleDrag: 0,
@@ -369,8 +373,8 @@ export const CategorySettingsView: React.FC = () => {
       });
     };
 
-    const timeoutId = window.setTimeout(initializeMoveable, 80);
-    return () => { clearTimeout(timeoutId); destroyMoveables(); };
+    const timeoutId = window.setTimeout(() => { void initializeMoveable(); }, 80);
+    return () => { isCancelled = true; clearTimeout(timeoutId); destroyMoveables(); };
   }, [localCategories, persistReorder]);
 
   return (
